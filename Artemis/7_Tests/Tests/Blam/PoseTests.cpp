@@ -143,6 +143,7 @@ namespace
                 EXPECT_EQ(got.ParentHandle, expected.ParentHandle);
                 EXPECT_EQ(got.Role, expected.Role);
                 EXPECT_EQ(got.Part, expected.Part);
+                EXPECT_EQ(got.IsHidden, expected.IsHidden);
                 EXPECT_EQ(got.Team, expected.Team);
                 EXPECT_EQ(got.DefinitionIndex, expected.DefinitionIndex);
                 EXPECT_TRUE(std::ranges::equal(got.Positions, expected.Positions));
@@ -176,6 +177,7 @@ namespace
         const auto add{ [&](std::vector<PoseObject> objects) { frames.push_back(QuantizedOf(1, 1, static_cast<std::uint32_t>(4 * frames.size()), std::move(objects))); } };
 
         add({ a, b });
+        b.IsHidden = true;
         add({ b, c, a });
         Step(a, 0.05f, 0.02f, 0.001f, 0.01);
         add({ a, c });
@@ -459,6 +461,35 @@ TEST(PoseFileTests, AVersion2FileStillReadsAndGivesAnUnknownPart)
     {
         for (const auto& object : frame.Objects) EXPECT_EQ(object.Part, PosePart::Unknown);
     }
+}
+
+// The weapons of a biped that gets in a vehicle and out of it, with nothing else changing.
+TEST(PoseFileTests, AnObjectIsHiddenOnlyInTheFramesThatSayIt)
+{
+    std::mt19937 random{ 22 };
+    PoseObject weapon{ MakeObject(0xB0010002, 3, random, 11, 10, 10) };
+    const PoseObject other{ MakeObject(0xB0010003, 3, random, 12, 10, 10) };
+    PoseObject hidden{ weapon };
+    hidden.IsHidden = true;
+
+    const std::vector<QuantizedPoseFrame> frames{ QuantizedOf(1, 1, 100, { hidden, other }), QuantizedOf(1, 1, 102, { weapon, other }),
+        QuantizedOf(1, 1, 104, { hidden, other }), QuantizedOf(1, 1, 106, { hidden, other }), QuantizedOf(1, 1, 108, { weapon, other }) };
+    std::string bytes{ WriteAll(frames) };
+    const ReadBack back{ ReadAll(bytes) };
+    EXPECT_EQ(back.Frames, frames);
+    ExpectSameReaders(bytes);
+
+    // Before version 4 the bit said nothing.
+    bytes[4] = 3;
+    const ReadBack old{ ReadAll(bytes) };
+    EXPECT_TRUE(old.OpenReason.empty());
+    EXPECT_TRUE(old.Reasons.empty());
+    ASSERT_EQ(old.Frames.size(), frames.size());
+    for (const QuantizedPoseFrame& frame : old.Frames)
+    {
+        for (const auto& object : frame.Objects) EXPECT_FALSE(object.IsHidden);
+    }
+    ExpectSameReaders(bytes);
 }
 
 TEST(PoseFileTests, ARotationWhoseLargestComponentChangesStillComesBackExactly)

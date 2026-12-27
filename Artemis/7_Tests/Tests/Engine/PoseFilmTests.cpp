@@ -2,6 +2,7 @@
 
 import Common.Engine.Type;
 import Common.Tag.Type;
+import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Layout.Snapshot.Type;
@@ -27,10 +28,13 @@ namespace
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
+    using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Tests::Support::FilmPass::FilmOutcome;
     using Tests::Support::FilmPass::RunFilmPass;
     using Tests::Support::Pipeline::Chain;
 
+    using Blam::Layout::Object::Type::Constant::k_PutAwayWeapon;
+    using Blam::Layout::Object::Type::Constant::k_WeaponStateOffset;
     using Common::Engine::Type::k_NoHandle;
 
     constexpr std::uint32_t k_MatchId{ 7 };
@@ -125,7 +129,9 @@ namespace
 
                 ++m_Loose;
                 if (std::holds_alternative<Vehicle>(object.Specific)) ++m_Vehicles;
-                if (!found.contains(handle)) this->Fail(film.GameTick, handle, "can move and is not there");
+                const auto pose{ found.find(handle) };
+                if (pose == found.end()) this->Fail(film.GameTick, handle, "can move and is not there");
+                else if (std::holds_alternative<Weapon>(object.Specific)) this->CheckPutAway(film.GameTick, *pose->second);
             }
 
             if (m_Written.size() == k_MostWritten) return;
@@ -176,7 +182,20 @@ namespace
         std::size_t m_Failures{};
         std::string m_FirstFailure{};
 
+        // The weapons put away because their biped is in a vehicle, by frame.
+        std::size_t m_PutAway{};
+
     private:
+        // A weapon is hidden when, and only when, the engine says that it is put away. Then nothing holds it.
+        auto CheckPutAway(std::uint32_t tick, const PoseObject& weapon) -> void
+        {
+            const auto* raw{ m_Snapshot->RawObjects.Find(weapon.Handle) };
+            const bool isPutAway{ raw != nullptr && raw->Read<std::uint8_t>(k_WeaponStateOffset) == k_PutAwayWeapon };
+            if (isPutAway != weapon.IsHidden) this->Fail(tick, weapon.Handle, "is hidden and in use, or put away and drawn");
+            if (isPutAway && weapon.ParentHandle != k_NoHandle) this->Fail(tick, weapon.Handle, "is put away and somebody holds it");
+            if (isPutAway) ++m_PutAway;
+        }
+
         auto Fail(std::uint32_t tick, std::uint32_t handle, std::string_view what) -> void
         {
             if (m_Failures++ == 0) m_FirstFailure = std::format("tick {}: {:08X} {}", tick, handle, what);
@@ -209,6 +228,7 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
     EXPECT_GT(check.m_Frames, 500u);
     EXPECT_EQ(check.m_NotSamples, 0u);
     EXPECT_GT(check.m_Seated, 100u);
+    EXPECT_GT(check.m_PutAway, 100u);
     EXPECT_GT(check.m_Vehicles, 10 * check.m_Frames);
     EXPECT_GT(check.m_Loose, 50 * check.m_Frames);
     EXPECT_EQ(check.ReadBack(), check.m_Frames);

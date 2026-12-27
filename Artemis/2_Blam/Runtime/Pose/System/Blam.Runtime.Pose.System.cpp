@@ -37,7 +37,9 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_GameGlobalsMapVariant;
     using Blam::Layout::Object::Type::Constant::k_GameModeMultiplayer;
     using Blam::Layout::Object::Type::Constant::k_GameModeTypeOffset;
+    using Blam::Layout::Object::Type::Constant::k_HiddenBit;
     using Blam::Layout::Object::Type::Constant::k_MapVariantSize;
+    using Blam::Layout::Object::Type::Constant::k_ObjectFlagsOffset;
     using Common::Engine::Type::k_HandleIndexMask;
     using Common::Engine::Type::k_MaxObjects;
     using Common::Engine::Type::k_NoHandle;
@@ -208,6 +210,7 @@ namespace
             const RawObject* raw{ m_Snapshot.RawObjects.Find(object.Handle) };
             if (raw != nullptr)
             {
+                pose.IsHidden = (raw->Read<std::uint32_t>(k_ObjectFlagsOffset) & k_HiddenBit) != 0;
                 pose.Appearance = PoseAppearance{ .Colors = CopyBlock(*raw, ObjeOffset::k_Block188Size), .Regions = CopyBlock(*raw, ObjeOffset::k_RegionStateSize) };
             }
 

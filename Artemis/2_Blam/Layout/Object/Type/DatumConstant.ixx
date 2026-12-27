@@ -90,6 +90,13 @@ export namespace Blam::Layout::Object::Type::Constant
     constexpr std::uint16_t k_PlacementInUseBit{ 0x0001 };
     constexpr std::uint16_t k_NoPaletteIndex{ (std::numeric_limits<std::uint16_t>::max)() };
 
+    // Flags of an object (Obje +0x04) and the bit that object_hide of the engine writes in them (0x4716DC). A weapon that is put away because its biped is
+    // in a vehicle (0x4EDA98) also has k_PutAwayWeapon in its state: 0 on the ground, 1 in a hand, 3 on a back.
+    constexpr std::size_t k_ObjectFlagsOffset{ 0x04 };
+    constexpr std::uint32_t k_HiddenBit{ 0x01 };
+    constexpr std::size_t k_WeaponStateOffset{ 0x1A9 };
+    constexpr std::uint8_t k_PutAwayWeapon{ 2 };
+
     // Physics bits of the Forge flags of a placement (Mvar +0x46). Normal has neither.
     // note: Phased sets both (0xC0), Fixed only 0x40.
     constexpr std::uint8_t k_FixedBit{ 0x40 };

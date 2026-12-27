@@ -414,6 +414,24 @@ TEST(PoseRuntimeTests, AFilmHasTheLooseWeaponAndTheBodyAndAMatchDoesNot)
     EXPECT_EQ(Find(match, k_DeadBiped), nullptr);
 }
 
+TEST(PoseRuntimeTests, AWeaponTheEngineHidesComesHidden)
+{
+    using Blam::Layout::Object::Type::Constant::k_ObjectFlagsOffset;
+
+    Scene scene{ MakeScene() };
+    scene.Raw = Snapshot{};
+    OwnedObject datum{ MakeDatum(k_LooseWeapon, 1) };
+    // Other flags next to the one of object_hide.
+    Put(datum.Bytes, k_ObjectFlagsOffset, std::uint32_t{ 0x103 });
+    PutObject(scene.Raw, datum);
+    datum = MakeDatum(k_Weapon0, 1);
+    Put(datum.Bytes, k_ObjectFlagsOffset, std::uint32_t{ 0x102 });
+    PutObject(scene.Raw, datum);
+
+    const PoseFrame film{ scene.Build(true) };
+    for (const PoseObject& object : film.Objects) EXPECT_EQ(object.IsHidden, object.Handle == k_LooseWeapon) << object.Handle;
+}
+
 TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
 {
     using Blam::Runtime::Pose::System::IsLoose;

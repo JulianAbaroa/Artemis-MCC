@@ -16,7 +16,9 @@ export namespace Blam::Layout::Pose::Type
     // Version 2 added the identity of the map variant to every block (name and hash). A reader still reads version 1, whose blocks have none.
     // Version 3 added the part of a child (PosePart), packed in the bits above the role in the role byte of the meta stream. A reader still reads
     // versions 1 and 2, whose objects have no part.
-    inline constexpr std::uint32_t k_PoseVersion{ 3 };
+    // Version 4 added whether each object is hidden in each frame (PoseFlag::k_Hidden), and a film also has its projectiles (BOT7). A reader still reads the
+    // versions before, whose objects are never hidden.
+    inline constexpr std::uint32_t k_PoseVersion{ 4 };
 
     // The bits of a UTF-8 byte that tell a continuation byte (10xxxxxx) from the start of a character.
     inline constexpr std::uint8_t k_Utf8ContinuationMask{ 0xC0 };
@@ -84,6 +86,8 @@ export namespace Blam::Layout::Pose::Type
         PoseRole Role{};
         // Unknown unless the Role is Child.
         PosePart Part{};
+        // The engine does not draw it in this frame: the weapons of a biped in a vehicle, which stay without a parent where the biped got in.
+        bool IsHidden{};
         std::uint8_t Team{};
         // Index of the tag of the definition of the object: the theater goes from it to the hlmt and the mode.
         std::uint32_t DefinitionIndex{};

@@ -45,6 +45,7 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t ParentHandle{ k_NoHandle };
         PoseRole Role{};
         PosePart Part{};
+        bool IsHidden{};
         std::uint8_t Team{};
         std::uint32_t DefinitionIndex{};
         // World position of each node in steps of 1 / k_PositionStepsPerUnit. The root is node 0.
@@ -79,6 +80,7 @@ export namespace Blam::Layout::Pose::Type
         std::uint32_t ParentHandle{ k_NoHandle };
         PoseRole Role{};
         PosePart Part{};
+        bool IsHidden{};
         std::uint8_t Team{};
         std::uint32_t DefinitionIndex{};
         // As in QuantizedPoseObject: the root is node 0, Rotations has the size of Positions, and Scales is empty when every node has scale 1.
