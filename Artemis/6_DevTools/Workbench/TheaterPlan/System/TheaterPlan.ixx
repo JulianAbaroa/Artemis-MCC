@@ -43,6 +43,10 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // rounds), and shown again when one lacks it or the Play ends. A draw capture under way, or a hide another one asked, is left alone.
     auto DecideBotHide(const Theater::Type::TheaterBotFacts& facts) -> std::optional<Engine::Base::Puppet::Type::ObjectHide>;
 
+    // return: What became of the match of a launch.
+    // param now: The time now, not before the last time the launch was pending.
+    auto StepLaunchWait(const Theater::Type::TheaterLaunchWait& wait, std::uint64_t engineStarts, std::chrono::steady_clock::time_point now) -> Theater::Type::TheaterLaunchState;
+
     // return: Whether the local player is kept out: from the launch of a Play until its match ends, also after Stop, for a player that came back in the middle of it
     // could not be taken out again. Never in a match the user started.
     auto ShouldKeepLocalOut(const Theater::Type::TheaterLocalFacts& facts) -> bool;

@@ -14,6 +14,7 @@ import Engine.Match.System;
 import Engine.Render.DrawCapture.State;
 import Bridge.Transport.System;
 import Bridge.Codec.Tick.State;
+import DevTools.Viewer.Camera.State;
 import DevTools.Viewer.Director.State;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Viewer.Theater.State;
@@ -56,10 +57,12 @@ export namespace DevTools::Workbench::Theater::System
         using PuppetRequestStore = Engine::Base::Puppet::State::PuppetRequestStore;
         using BridgeService = Bridge::Transport::System::BridgeService;
         using TickStore = Bridge::Codec::Tick::State::TickStore;
+        using CameraStore = DevTools::Viewer::Camera::State::CameraStore;
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using RunsMap = DevTools::Viewer::Theater::Type::RunsMap;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterEliteNote = DevTools::Workbench::Theater::Type::TheaterEliteNote;
+        using TheaterLaunchWait = DevTools::Workbench::Theater::Type::TheaterLaunchWait;
         using TheaterMapNote = DevTools::Workbench::Theater::Type::TheaterMapNote;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
         using TheaterRound = DevTools::Workbench::Theater::Type::TheaterRound;
@@ -72,7 +75,8 @@ export namespace DevTools::Workbench::Theater::System
             MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
             TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
             const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-            const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore);
+            const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore,
+            CameraStore& cameraStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -105,6 +109,7 @@ export namespace DevTools::Workbench::Theater::System
         const BenchUIStore& m_BenchUIStore;
         PresetService& m_PresetService;
         LocalSpawnStore& m_LocalSpawnStore;
+        CameraStore& m_CameraStore;
 
         // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
         ObjectHide m_BotHide{};
@@ -113,6 +118,7 @@ export namespace DevTools::Workbench::Theater::System
 
         // The engine start of the last match a Play launched, so another Play in that same match still has its bot (BOT7 4). 0 for none.
         std::uint64_t m_LaunchedStart{ 0 };
+        std::optional<TheaterLaunchWait> m_LaunchWait{};
 
         // The launch with Elites under way (BOT7 2), and the configurations that had one and the ones that lacked the model of a biped since the game was opened.
         TheaterEliteNote m_EliteNote{};
@@ -174,6 +180,10 @@ export namespace DevTools::Workbench::Theater::System
         // Ends a Play: unloads the runs, stops drawing the ghosts and withdraws its launch if MCC did not take it yet. The templates and the saved datums stay for the next Play.
         // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
         auto Stop(std::uint64_t handledStart) -> void;
+
+        // Follows the match of the last launch until it starts, with the Play or after Stop, and then notes it (m_LaunchedStart). With the local player kept out of it the
+        // Viewer is made active, as he has no camera and the frame would be black.
+        auto UpdateLaunchWait(std::uint64_t engineStarts) -> void;
 
         // Withdraws the launch of a Play if MCC did not take it yet. The launches of the bench and of the Simulation tab are left alone.
         auto WithdrawLaunch(const TheaterPlay& play) -> void;

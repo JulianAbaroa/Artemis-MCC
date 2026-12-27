@@ -27,6 +27,8 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchState;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchWait;
     using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
     using DevTools::Workbench::Theater::Type::TheaterMapFacts;
@@ -48,6 +50,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
     using DevTools::Workbench::TheaterPlan::System::ShouldKeepLocalOut;
     using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
+    using DevTools::Workbench::TheaterPlan::System::StepLaunchWait;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
@@ -404,16 +407,26 @@ TEST(TheaterPlanTests, TheBotOfAFilmIsHiddenOnceItsOwnModelHasATemplate)
     EXPECT_FALSE(DecideBotHide(facts).has_value());
 }
 
+TEST(TheaterPlanTests, TheMatchOfALaunchIsTheNextStartUnlessItTakesTooLong)
+{
+    const std::chrono::steady_clock::time_point pending{ std::chrono::seconds{ 100 } };
+    const TheaterLaunchWait wait{ .EngineStarts = 3, .LastPending = pending };
+    const auto after{ [pending](double seconds) { return pending + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{ seconds }); } };
+
+    EXPECT_EQ(StepLaunchWait(wait, 3, after(k_StartWaitSeconds - 1.0)), TheaterLaunchState::Waiting);
+    EXPECT_EQ(StepLaunchWait(wait, 4, after(k_StartWaitSeconds - 1.0)), TheaterLaunchState::Started);
+
+    // MCC refused it: a match the user starts later is not the one of the theater.
+    EXPECT_EQ(StepLaunchWait(wait, 3, after(k_StartWaitSeconds)), TheaterLaunchState::Expired);
+}
+
 TEST(TheaterPlanTests, TheLocalPlayerIsKeptOutOfTheMatchThePlayLaunchedUntilItEnds)
 {
     // From the launch, before the match runs, so he does not spawn even once.
-    EXPECT_TRUE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsOptionOn = true, .IsPlayLaunched = true }));
+    EXPECT_TRUE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsOptionOn = true, .IsLaunchAwaited = true }));
 
     // While that match runs, with the Play or after Stop, and not in the next one.
-    TheaterLocalFacts facts{ .IsOptionOn = true, .IsPlayLaunched = true, .PlayStart = 4, .LaunchedStart = 4, .RunningStart = 4 };
-    EXPECT_TRUE(ShouldKeepLocalOut(facts));
-    facts.IsPlayLaunched = false;
-    facts.PlayStart = 0;
+    TheaterLocalFacts facts{ .IsOptionOn = true, .LaunchedStart = 4, .RunningStart = 4 };
     EXPECT_TRUE(ShouldKeepLocalOut(facts));
     facts.RunningStart = 5;
     EXPECT_FALSE(ShouldKeepLocalOut(facts));
@@ -421,7 +434,7 @@ TEST(TheaterPlanTests, TheLocalPlayerIsKeptOutOfTheMatchThePlayLaunchedUntilItEn
     EXPECT_FALSE(ShouldKeepLocalOut(facts));
 
     // Never with the option off, nor in a match the user started.
-    EXPECT_FALSE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsPlayLaunched = true, .LaunchedStart = 4, .RunningStart = 4 }));
+    EXPECT_FALSE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsLaunchAwaited = true, .LaunchedStart = 4, .RunningStart = 4 }));
     EXPECT_FALSE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsOptionOn = true, .RunningStart = 4 }));
 }
 

@@ -27,6 +27,8 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchState;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchWait;
     using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
     using DevTools::Workbench::Theater::Type::TheaterMapFacts;
@@ -278,12 +280,19 @@ namespace DevTools::Workbench::TheaterPlan::System
         return wanted;
     }
 
+    auto StepLaunchWait(const TheaterLaunchWait& wait, std::uint64_t engineStarts, std::chrono::steady_clock::time_point now) -> TheaterLaunchState
+    {
+        if (engineStarts > wait.EngineStarts) return TheaterLaunchState::Started;
+
+        const bool isExpired{ std::chrono::duration<double>(now - wait.LastPending).count() >= k_StartWaitSeconds };
+        return isExpired ? TheaterLaunchState::Expired : TheaterLaunchState::Waiting;
+    }
+
     auto ShouldKeepLocalOut(const TheaterLocalFacts& facts) -> bool
     {
         if (!facts.IsOptionOn) return false;
 
-        const bool isMatchToCome{ facts.IsPlayLaunched && facts.PlayStart == 0 };
-        return isMatchToCome || (facts.LaunchedStart != 0 && facts.LaunchedStart == facts.RunningStart);
+        return facts.IsLaunchAwaited || (facts.LaunchedStart != 0 && facts.LaunchedStart == facts.RunningStart);
     }
 
     auto ShouldLaunchElites(const TheaterEliteFacts& facts) -> bool

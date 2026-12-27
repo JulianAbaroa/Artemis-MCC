@@ -83,6 +83,8 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteNote;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchState;
+    using DevTools::Workbench::Theater::Type::TheaterLaunchWait;
     using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapChange;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
@@ -108,6 +110,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
     using DevTools::Workbench::TheaterPlan::System::ShouldKeepLocalOut;
     using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
+    using DevTools::Workbench::TheaterPlan::System::StepLaunchWait;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
@@ -222,12 +225,12 @@ namespace DevTools::Workbench::Theater::System
         MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
         TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
         const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-        const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore) :
+        const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore, CameraStore& cameraStore) :
         m_Log(log), m_SettingsStore(settingsStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_EntryInjectionStore(entryInjectionStore), m_DirectorStore(directorStore),
         m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore), m_TickStore(tickStore), m_PuppetRequestStore(puppetRequestStore),
         m_DrawCaptureStore(drawCaptureStore), m_LifecycleStore(lifecycleStore), m_MapVariantService(mapVariantService), m_BridgeService(bridgeService),
-        m_BenchUIStore(benchUIStore), m_PresetService(presetService), m_LocalSpawnStore(localSpawnStore)
+        m_BenchUIStore(benchUIStore), m_PresetService(presetService), m_LocalSpawnStore(localSpawnStore), m_CameraStore(cameraStore)
     {
     }
 
@@ -242,6 +245,7 @@ namespace DevTools::Workbench::Theater::System
         // note: First and without a Play too: the map of the theater never reaches the next match (DA0544).
         this->UpdateMapNote(engineDestroys);
         this->UpdateElites();
+        this->UpdateLaunchWait(engineStarts);
 
         // note: Before the step of this frame, so a Play that ended in the last one shows the bot again.
         this->UpdateBotHide(m_TheaterUIStore.GetPlay());
@@ -251,8 +255,7 @@ namespace DevTools::Workbench::Theater::System
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
         m_LocalSpawnStore.SetTheaterOn(ShouldKeepLocalOut(TheaterLocalFacts{
             .IsOptionOn = m_TheaterUIStore.IsPlayerKeptOut(),
-            .IsPlayLaunched = play.IsRequested && play.IsBotLaunched,
-            .PlayStart = play.MatchStart,
+            .IsLaunchAwaited = m_LaunchWait.has_value(),
             .LaunchedStart = m_LaunchedStart,
             .RunningStart = isMatchRunning ? engineStarts : 0,
         }));
@@ -573,7 +576,8 @@ namespace DevTools::Workbench::Theater::System
 
         bool isPlayerKeptOut{ m_TheaterUIStore.IsPlayerKeptOut() };
         if (ImGui::Checkbox("Keep my player out", &isPlayerKeptOut)) m_TheaterUIStore.SetPlayerKeptOut(isPlayerKeptOut);
-        StatusGuiService::ShowTooltip("Your player does not spawn in the match Play launches, until it ends. Untick it to come in. In a match you started yourself "
+        StatusGuiService::ShowTooltip("Your player does not spawn in the match Play launches, until it ends, and the Viewer is made active in it, for the frame is black without his "
+            "camera. Untick it to come in. In a match you started yourself "
             "nothing changes. Saved.");
 
         if (!play.IsRequested)
@@ -1018,8 +1022,27 @@ namespace DevTools::Workbench::Theater::System
         m_TheaterUIStore.SetHandledStart(handledStart);
     }
 
+    auto TheaterUIService::UpdateLaunchWait(std::uint64_t engineStarts) -> void
+    {
+        if (!m_LaunchWait) return;
+
+        const auto now{ steady_clock::now() };
+        if (m_MatchConfigStore.IsLaunchRequested()) m_LaunchWait->LastPending = now;
+
+        const TheaterLaunchState state{ StepLaunchWait(*m_LaunchWait, engineStarts, now) };
+        if (state == TheaterLaunchState::Waiting) return;
+
+        m_LaunchWait.reset();
+        if (state == TheaterLaunchState::Expired) return;
+
+        m_LaunchedStart = engineStarts;
+        if (m_TheaterUIStore.IsPlayerKeptOut()) m_CameraStore.SetActive(true);
+    }
+
     auto TheaterUIService::WithdrawLaunch(const TheaterPlay& play) -> void
     {
+        // note: A launch MCC took already goes on, and its match is still the one of the theater.
+        if (play.LaunchRequest && m_MatchConfigStore.IsLaunchRequested()) m_LaunchWait.reset();
         if (play.LaunchRequest) m_MatchConfigService.CancelLaunch(*play.LaunchRequest);
     }
 
@@ -1396,6 +1419,7 @@ namespace DevTools::Workbench::Theater::System
         play.LaunchRequest = m_MatchConfigService.RequestLaunch();
         play.LastLaunchPending = *play.LaunchRequest;
         play.IsBotLaunched = true;
+        m_LaunchWait = TheaterLaunchWait{ .EngineStarts = m_MatchCycleStore.GetEngineStarts(), .LastPending = *play.LaunchRequest };
         m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot{}.", config, k_TheaterBots, play.IsElites ? ", all Elites this time to take their model" : "");
         return true;
     }

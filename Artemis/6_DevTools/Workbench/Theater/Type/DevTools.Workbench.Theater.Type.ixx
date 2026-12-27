@@ -286,15 +286,31 @@ export namespace DevTools::Workbench::Theater::Type
         std::string GameMapVariant{};
     };
 
+    // The match a Play launched, from the launch until it starts, also after Stop (BOT7 4).
+    struct TheaterLaunchWait
+    {
+        // The engine starts there were at the launch.
+        std::uint64_t EngineStarts{ 0 };
+        // The last time the launch was seen waiting for MCC to take it.
+        std::chrono::steady_clock::time_point LastPending{};
+    };
+
+    // What became of the match of a launch.
+    enum class TheaterLaunchState : std::uint8_t
+    {
+        Waiting,
+        Started,
+        // It did not start in k_StartWaitSeconds, so the next match is not taken for it.
+        Expired
+    };
+
     // What decides whether the local player is kept out of a match of the theater (BOT7 4).
     struct TheaterLocalFacts
     {
         // The option Keep my player out.
         bool IsOptionOn{ false };
-        // A Play runs, and it launched its match.
-        bool IsPlayLaunched{ false };
-        // The engine start its runs were asked on, 0 until then: before it the match is still to come, and he must be out from its first spawn.
-        std::uint64_t PlayStart{ 0 };
+        // A Play launched a match that did not start yet: he must be out from its first spawn.
+        bool IsLaunchAwaited{ false };
         // The engine start of the last match a Play launched, 0 for none.
         std::uint64_t LaunchedStart{ 0 };
         // The engine start of the running match, 0 when none runs.
