@@ -102,16 +102,12 @@ export namespace DevTools::Viewer::Director::Type
     // Seconds the camera stays still when the run of its ghost ends, and then its shot is over. A shot of a chosen ghost does not start in the last ones of its run.
     inline constexpr double k_GhostEndSeconds{ 1.5 };
 
-    // The shot from above of a whole map: its name, the shape of the picture it fits the map in, the room it leaves around it (a fraction) and how far down it
-    // looks. A camera cannot look exactly along Z.
+    // The shot from above of Forge World (BOT6), the same in every map variant: its name, where the camera is and where it looks. The user chose the place, near
+    // enough for the objects of Forge to have their detail. With this heading the streets are straight in the picture, and a camera cannot look exactly along Z.
     inline constexpr std::string_view k_TopDownName{ "Top-down" };
-    inline constexpr float k_TopDownAspect{ 16.0f / 9.0f };
-    inline constexpr float k_TopDownMargin{ 0.03f };
-    inline constexpr float k_TopDownPitchDegrees{ 89.0f };
-
-    // The box of all of Forge World, the same in every map variant: the collision of the part players can reach, without the mountains and the sea around it.
-    inline constexpr Vec3 k_ForgeWorldMin{ -194.0f, -350.0f, -47.0f };
-    inline constexpr Vec3 k_ForgeWorldMax{ 273.0f, 298.0f, 102.0f };
+    inline constexpr Vec3 k_TopDownEye{ 59.752f, 36.747f, 362.932f };
+    inline constexpr float k_TopDownYawDegrees{ 180.0f };
+    inline constexpr float k_TopDownPitchDegrees{ -89.0f };
 
     // The key of a map without a name, whose file every such map shares.
     inline constexpr std::string_view k_DefaultMapKey{ "default" };

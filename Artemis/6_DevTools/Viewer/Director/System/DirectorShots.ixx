@@ -49,10 +49,9 @@ export namespace DevTools::Viewer::Director::System
     // return: A fixed shot with the pose of the free camera (yaw and pitch in radians). The id is left for the store.
     auto MakeFixedShot(std::string name, const Common::Math::Type::Vec3& eye, float yaw, float pitch) -> Director::Type::Shot;
 
-    // return: A Fixed shot without an end that looks straight down at the middle of the box, with its longer side across the picture, from as high as the
-    // whole box needs to be in a picture of k_TopDownAspect.
-    // param fovDegrees: The vertical field of view of the picture, held to the ones a shot may have.
-    auto MakeTopDownShot(const Common::Math::Type::Vec3& min, const Common::Math::Type::Vec3& max, float fovDegrees) -> Director::Type::Shot;
+    // return: The Fixed shot without an end that looks down at Forge World from k_TopDownEye.
+    // param fovDegrees: The vertical field of view of the picture, held to the ones a shot may have. The camera stays where it is: a wider one shows more ground.
+    auto MakeTopDownShot(float fovDegrees) -> Director::Type::Shot;
 
     // Puts the shot in the file under its name, in the place and with the id of the one that has that name if there is one, and makes the sequence of that name,
     // with only the shot, the active one.

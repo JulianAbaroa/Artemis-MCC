@@ -128,8 +128,6 @@ namespace
     using DevTools::Viewer::Director::Type::k_MinFloatSeconds;
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_MinKeyGapSeconds;
-    using DevTools::Viewer::Director::Type::k_ForgeWorldMax;
-    using DevTools::Viewer::Director::Type::k_ForgeWorldMin;
     using DevTools::Viewer::Director::Type::k_MinRailSmooth;
 
     constexpr std::size_t k_NameBufferSize{ 64 };
@@ -351,13 +349,13 @@ namespace DevTools::Workbench::Director::System
             const float fov{ m_OptionsStore.GetScalar(Scalar::TopDownFov) };
 
             m_DirectorStore.Edit([id, fov](DirectorFile& edited) {
-                PutSoloShot(edited, MakeTopDownShot(k_ForgeWorldMin, k_ForgeWorldMax, fov), id);
+                PutSoloShot(edited, MakeTopDownShot(fov), id);
                 return true;
             });
         }
 
         ImGui::EndDisabled();
-        StatusGuiService::ShowTooltip("Adds the shot of the match recap: all of Forge World from straight above, the same in every map variant, with the field of view above. It makes "
+        StatusGuiService::ShowTooltip("Adds the shot of the match recap: Forge World from above, the same in every map variant, with the field of view above. It makes "
             "the sequence Top-down with only that shot and turns it on, so F7 plays it. A shot and a sequence with the name Top-down are replaced, with what was changed in them. Not for a map without a name.");
     }
 

@@ -65,10 +65,10 @@ namespace
     using DevTools::Viewer::Director::Type::k_MinFovDegrees;
     using DevTools::Viewer::Director::Type::k_DefaultMapKey;
     using DevTools::Viewer::Director::Type::k_DefaultShotRounds;
-    using DevTools::Viewer::Director::Type::k_TopDownAspect;
-    using DevTools::Viewer::Director::Type::k_TopDownMargin;
+    using DevTools::Viewer::Director::Type::k_TopDownEye;
     using DevTools::Viewer::Director::Type::k_TopDownName;
     using DevTools::Viewer::Director::Type::k_TopDownPitchDegrees;
+    using DevTools::Viewer::Director::Type::k_TopDownYawDegrees;
     using DevTools::Viewer::Director::Type::k_FollowCraneHeight;
     using DevTools::Viewer::Director::Type::k_FollowLineSpread;
     using DevTools::Viewer::Director::Type::k_FollowMaxDistance;
@@ -251,27 +251,11 @@ namespace DevTools::Viewer::Director::System
         return shot;
     }
 
-    auto MakeTopDownShot(const Vec3& min, const Vec3& max, float fovDegrees) -> Shot
+    auto MakeTopDownShot(float fovDegrees) -> Shot
     {
-        const float fov{ std::clamp(fovDegrees, k_MinFovDegrees, k_MaxFovDegrees) };
-        const float focal{ 1.0f / std::tan(fov * k_RadiansPerDegree * 0.5f) };
-
-        // note: With a yaw of 0 the right of the picture is along Y, and with a quarter of a turn along X.
-        const bool isAlongY{ max.Y - min.Y >= max.X - min.X };
-        const float across{ isAlongY ? max.Y - min.Y : max.X - min.X };
-        const float up{ isAlongY ? max.X - min.X : max.Y - min.Y };
-
-        // The top of the box is the nearest to the camera, so it is what has to fit.
-        const float distance{ (std::max)(across * 0.5f * focal / k_TopDownAspect, up * 0.5f * focal) * (1.0f + k_TopDownMargin) };
-        const float yaw{ isAlongY ? 0.0f : 90.0f * k_RadiansPerDegree };
-        const float pitch{ -k_TopDownPitchDegrees * k_RadiansPerDegree };
-
-        const Vec3 target{ (min.X + max.X) * 0.5f, (min.Y + max.Y) * 0.5f, max.Z };
-        const Vec3 forward{ std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), std::sin(pitch) };
-
-        Shot shot{ MakeFixedShot(std::string{ k_TopDownName }, VecMath::Subtract(target, VecMath::Scale(forward, distance)), yaw, pitch) };
+        Shot shot{ MakeFixedShot(std::string{ k_TopDownName }, k_TopDownEye, k_TopDownYawDegrees * k_RadiansPerDegree, k_TopDownPitchDegrees * k_RadiansPerDegree) };
         shot.End = ShotEnd{ .Kind = ShotEndKind::Hold };
-        shot.FovDegrees = fov;
+        shot.FovDegrees = std::clamp(fovDegrees, k_MinFovDegrees, k_MaxFovDegrees);
         return shot;
     }
 

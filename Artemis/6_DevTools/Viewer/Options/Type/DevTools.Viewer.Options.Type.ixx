@@ -673,8 +673,8 @@ export namespace DevTools::Viewer::Options::Type
         { Scalar::RecapIconSize, Group::Layers, Layer::Recap, "RecapIconSize", "Flag size (px)",
             "Side of the flag over its carrier, in pixels at 1080 of frame height.", 26.0f, 8.0f, 96.0f, "%.0f" },
 
-        { Scalar::TopDownFov, Group::Director, Layer::Count, "TopDownFov", "Top-down field of view (deg)",
-            "Vertical field of view of the shot Add top-down makes. The camera goes as high as it needs to show the same ground: a narrow one is higher and flatter, like a map. Under 30 it would be over the sky of the map.", 40.0f, 30.0f, 90.0f, "%.0f" },
+        { Scalar::TopDownFov, Group::Director, Layer::Count, "TopDownFieldOfView", "Top-down field of view (deg)",
+            "Vertical field of view of the shot Add top-down makes. The camera does not move: a wider one shows more ground and smaller. With 48 every place where somebody was in the films tried is in the picture.", 48.0f, 30.0f, 90.0f, "%.0f" },
     } };
 
     // return: Whether the flag is on when its layer is at the given level: Off none, Full all (the inverted flags off), Custom the value the user chose

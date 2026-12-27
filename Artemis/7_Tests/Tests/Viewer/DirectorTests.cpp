@@ -1092,48 +1092,36 @@ TEST(DirectorTests, TheFileOfTheMapsWithoutANameIsKnownInAnyCase)
     EXPECT_FALSE(IsSharedMapKey("Desert_Bus"));
 }
 
-TEST(DirectorTests, TheTopDownShotHasTheWholeBoxInThePictureWithTheLongSideAcross)
+TEST(DirectorTests, TheTopDownShotHasEveryPlaceOfTheFilmsInThePictureWithTheStreetsStraight)
 {
-    // The same box along Y and along X, with the lowest, the usual and a wide field of view.
-    for (const auto& [min, max] : { std::pair{ Vec3{ -200.0f, -300.0f, -10.0f }, Vec3{ 220.0f, 340.0f, 110.0f } }, std::pair{ Vec3{ -300.0f, -200.0f, -10.0f }, Vec3{ 340.0f, 220.0f, 110.0f } } })
+    constexpr float k_Fov{ 48.0f };
+    const Shot shot{ MakeTopDownShot(k_Fov) };
+    EXPECT_TRUE(IsShotValid(shot));
+    EXPECT_EQ(shot.Kind, ShotKind::Fixed);
+    EXPECT_EQ(shot.End.Kind, ShotEndKind::Hold);
+    EXPECT_EQ(shot.FovDegrees, k_Fov);
+
+    const float tanUp{ std::tan(k_Fov * 0.5f * std::numbers::pi_v<float> / 180.0f) };
+    const Vec3 forward{ std::cos(shot.Pitch) * std::cos(shot.Yaw), std::cos(shot.Pitch) * std::sin(shot.Yaw), std::sin(shot.Pitch) };
+    const Vec3 right{ std::sin(shot.Yaw), -std::cos(shot.Yaw), 0.0f };
+    const Vec3 up{ right.Y * forward.Z - right.Z * forward.Y, right.Z * forward.X - right.X * forward.Z, right.X * forward.Y - right.Y * forward.X };
+
+    // A step along Y in the world is a step to the right of the picture, and nothing up.
+    EXPECT_NEAR(right.X, 0.0f, 1e-5f);
+    EXPECT_NEAR(right.Y, 1.0f, 1e-5f);
+
+    // The farthest to each side of the picture that somebody was in 23 films.
+    for (const Vec3& place : { Vec3{ -2.9f, -238.1f, 11.9f }, Vec3{ 64.3f, 226.2f, 45.2f }, Vec3{ 170.9f, 152.8f, 56.6f }, Vec3{ -97.0f, -122.8f, 23.6f } })
     {
-        for (const float fov : { 10.0f, 40.0f, 90.0f })
-        {
-            const Shot shot{ MakeTopDownShot(min, max, fov) };
-            EXPECT_TRUE(IsShotValid(shot));
-            EXPECT_EQ(shot.Kind, ShotKind::Fixed);
-            EXPECT_EQ(shot.End.Kind, ShotEndKind::Hold);
-            EXPECT_EQ(shot.FovDegrees, fov);
-
-            const float tanUp{ std::tan(fov * 0.5f * std::numbers::pi_v<float> / 180.0f) };
-            const float tanAcross{ tanUp * 16.0f / 9.0f };
-            const Vec3 forward{ std::cos(shot.Pitch) * std::cos(shot.Yaw), std::cos(shot.Pitch) * std::sin(shot.Yaw), std::sin(shot.Pitch) };
-            const Vec3 right{ std::sin(shot.Yaw), -std::cos(shot.Yaw), 0.0f };
-            const Vec3 up{ right.Y * forward.Z - right.Z * forward.Y, right.Z * forward.X - right.X * forward.Z, right.X * forward.Y - right.Y * forward.X };
-
-            float most{ 0.0f };
-            for (const float x : { min.X, max.X })
-            {
-                for (const float y : { min.Y, max.Y })
-                {
-                    for (const float z : { min.Z, max.Z })
-                    {
-                        const Vec3 to{ x - shot.Eye.X, y - shot.Eye.Y, z - shot.Eye.Z };
-                        const float depth{ to.X * forward.X + to.Y * forward.Y + to.Z * forward.Z };
-                        ASSERT_GT(depth, 0.0f);
-                        const float across{ std::abs(to.X * right.X + to.Y * right.Y + to.Z * right.Z) / (depth * tanAcross) };
-                        const float upward{ std::abs(to.X * up.X + to.Y * up.Y + to.Z * up.Z) / (depth * tanUp) };
-                        EXPECT_LE(across, 1.0f);
-                        EXPECT_LE(upward, 1.0f);
-                        most = (std::max)({ most, across, upward });
-                    }
-                }
-            }
-
-            // And it is not farther than it needs.
-            EXPECT_GT(most, 0.93f);
-        }
+        const Vec3 to{ place.X - shot.Eye.X, place.Y - shot.Eye.Y, place.Z - shot.Eye.Z };
+        const float depth{ to.X * forward.X + to.Y * forward.Y + to.Z * forward.Z };
+        ASSERT_GT(depth, 0.0f);
+        EXPECT_LT(std::abs(to.X * right.X + to.Y * right.Y + to.Z * right.Z) / (depth * tanUp * 16.0f / 9.0f), 1.0f);
+        EXPECT_LT(std::abs(to.X * up.X + to.Y * up.Y + to.Z * up.Z) / (depth * tanUp), 1.0f);
     }
+
+    EXPECT_TRUE(IsShotValid(MakeTopDownShot(0.0f)));
+    EXPECT_TRUE(IsShotValid(MakeTopDownShot(500.0f)));
 }
 
 TEST(DirectorTests, PuttingTheTopDownShotAgainKeepsItsPlaceAndTheOtherShots)
