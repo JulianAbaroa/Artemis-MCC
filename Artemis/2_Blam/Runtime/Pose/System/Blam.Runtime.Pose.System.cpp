@@ -29,6 +29,7 @@ namespace
     using Blam::Runtime::Object::Type::BoneMatrix::BoneMatrixTable;
     using Blam::Runtime::Object::Type::Crate::Crate;
     using Blam::Runtime::Object::Type::Equipment::Equipment;
+    using Blam::Runtime::Object::Type::Projectile::Projectile;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Blam::Runtime::Player::Type::Alive::AlivePlayer;
@@ -238,7 +239,8 @@ namespace Blam::Runtime::Pose::System
         }
 
         return std::holds_alternative<Vehicle>(object.Specific) || std::holds_alternative<Weapon>(object.Specific) ||
-            std::holds_alternative<Equipment>(object.Specific) || std::holds_alternative<Biped>(object.Specific);
+            std::holds_alternative<Equipment>(object.Specific) || std::holds_alternative<Biped>(object.Specific) ||
+            std::holds_alternative<Projectile>(object.Specific);
     }
 
     auto IsFilmSample(const Snapshot& snapshot) -> bool

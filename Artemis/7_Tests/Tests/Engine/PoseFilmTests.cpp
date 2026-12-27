@@ -28,6 +28,7 @@ namespace
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Snapshot::Type::Snapshot;
     using Blam::Runtime::Object::Type::Crate::Crate;
+    using Blam::Runtime::Object::Type::Projectile::Projectile;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
     using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Tests::Support::FilmPass::FilmOutcome;
@@ -130,6 +131,7 @@ namespace
 
                 ++m_Loose;
                 if (std::holds_alternative<Vehicle>(object.Specific)) ++m_Vehicles;
+                if (std::holds_alternative<Projectile>(object.Specific)) ++m_Projectiles;
                 const auto pose{ found.find(handle) };
                 if (pose == found.end()) this->Fail(film.GameTick, handle, "can move and is not there");
                 else if (std::holds_alternative<Weapon>(object.Specific)) this->CheckPutAway(film.GameTick, *pose->second);
@@ -179,6 +181,7 @@ namespace
         std::size_t m_MostRiders{};
         std::size_t m_Loose{};
         std::size_t m_Vehicles{};
+        std::size_t m_Projectiles{};
         std::size_t m_WithoutBones{};
         std::size_t m_Failures{};
         std::string m_FirstFailure{};
@@ -212,8 +215,8 @@ namespace
     {
         const FilmOutcome outcome{ RunFilmPass(film, false, [&](const Chain& chain, std::size_t) { check.After(chain); },
             [&](const Chain&, const Snapshot& snapshot, std::size_t) { check.m_Snapshot = &snapshot; return std::function<void()>{}; }, everyRecords) };
-        std::cout << std::format("[  GPOSE   ] {}: {} frames, {} loose, {} vehicles, {} without bones, {} seated, {} gunners, {} vehicles shared, {} players at most in one\n",
-            film, check.m_Frames, check.m_Loose, check.m_Vehicles, check.m_WithoutBones, check.m_Seated, check.m_Gunners, check.m_Shared, check.m_MostRiders);
+        std::cout << std::format("[  GPOSE   ] {}: {} frames, {} loose, {} vehicles, {} projectiles, {} without bones, {} seated, {} gunners, {} vehicles shared, {} players at most in one\n",
+            film, check.m_Frames, check.m_Loose, check.m_Vehicles, check.m_Projectiles, check.m_WithoutBones, check.m_Seated, check.m_Gunners, check.m_Shared, check.m_MostRiders);
         return outcome;
     }
 }
@@ -230,6 +233,7 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
     EXPECT_EQ(check.m_NotSamples, 0u);
     EXPECT_GT(check.m_Seated, 100u);
     EXPECT_GT(check.m_PutAway, 100u);
+    EXPECT_GT(check.m_Projectiles, 100u);
     EXPECT_GT(check.m_Vehicles, 10 * check.m_Frames);
     EXPECT_GT(check.m_Loose, 50 * check.m_Frames);
     EXPECT_EQ(check.ReadBack(), check.m_Frames);

@@ -29,10 +29,12 @@ export namespace Blam::Runtime::Pose::System
         const Blam::Runtime::Game::Type::Alive::AliveGame& game, std::uint32_t matchId, std::uint32_t mapId, bool isFilm = false)
         -> Blam::Layout::Pose::Type::PoseFrame;
 
-    // return: Whether the engine moves the object by itself: a vehicle, a weapon, an equipment (the powerups are), a biped (a body, when no player has it) or a
-    // crate whose physics in the map variant is not Fixed nor Phased. A film records it also while it is still, and the map of the film leaves it out.
-    // note: Projectiles are not loose, they are too many and too short: one is in a film only when it is stuck to something recorded. The scenery and the
-    // machines (doors and lifts, which do move) belong to the map. The placement comes from the region Placements: without it every crate is loose.
+    // return: Whether the engine moves the object by itself: a vehicle, a weapon, an equipment (the powerups are), a biped (a body, when no player has it), a
+    // projectile (grenades, rockets and the shots that are objects, BOT7) or a crate whose physics in the map variant is not Fixed nor Phased. A film records it
+    // also while it is still, and the map of the film leaves it out.
+    // note: There are one or two projectiles alive at a time in a match of 16, and almost all are in two samples or more: a line between the samples is good
+    // for all but the shots that cross the map in a few ticks. The scenery and the machines (doors and lifts, which do move) belong to the map. The placement
+    // comes from the region Placements: without it every crate is loose.
     auto IsLoose(const Blam::Runtime::Object::Type::Alive::AliveObject& object) -> bool;
 
     // return: Whether the Snapshot has all the frame of a film needs. A light one has not the objects without a player, which would vanish for that sample, and
