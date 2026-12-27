@@ -256,6 +256,42 @@ TEST(FilmFolderDangerTests, LooksAtBothDates)
     EXPECT_EQ(FilmFolderService::FindInDanger({}, 3), std::vector<path>{});
 }
 
+TEST_F(FilmFolderTests, TheFilmsAreKeptBeforeTheCopyIsThere)
+{
+    this->MakeUserFilms(11);
+    // The place of the copy is taken, so it cannot be made: by then the film it would push out has its backup.
+    const path film{ MakeFilm(m_Root / "Other" / "new.mov", 0) };
+    std::filesystem::create_directories(m_Folders.Movie / FilmFolderService::NameCopy(std::filesystem::canonical(film)));
+    EXPECT_FALSE(m_Service.Prepare(m_Folders, film).has_value());
+    EXPECT_EQ(Read(m_Folders.Backup / "user_10.mov"), "_blfuser_10.mov");
+}
+
+TEST_F(FilmFolderTests, AFilmMccDeletedMeanwhileIsTakenFromItsBackup)
+{
+    this->MakeUserFilms(12);
+    // Another one with its name was kept before.
+    std::filesystem::create_directories(m_Folders.Backup);
+    MakeFilm(m_Folders.Backup / "user_11.mov", 2000);
+    ASSERT_TRUE(m_Service.Prepare(m_Folders, MakeFilm(m_Root / "Other" / "new.mov", 0)).has_value());
+    std::filesystem::remove(m_Folders.Movie / "user_11.mov");
+    std::ofstream{ m_Folders.Backup / "user_11.mov", std::ios::binary } << "_blf another one";
+
+    const auto name{ m_Service.Prepare(m_Folders, m_Folders.Movie / "USER_11.mov") };
+    ASSERT_TRUE(name.has_value()) << name.error();
+    EXPECT_EQ(Read(m_Folders.Movie / *name), "_blfuser_11.mov");
+    // Only for the ones of the folder of MCC.
+    EXPECT_FALSE(m_Service.Prepare(m_Folders, m_Root / "Other" / "user_11.mov").has_value());
+}
+
+TEST_F(FilmFolderTests, TheBackupsAreNotInTheFolderTheWorkbenchDeletes)
+{
+    const auto folders{ FilmFolderService::FindFolders(m_Root / "Artemis") };
+    ASSERT_TRUE(folders.has_value());
+    EXPECT_EQ(folders->Backup, m_Root / "ArtemisFilmBackup");
+    EXPECT_EQ(folders->List.parent_path(), m_Root / "Artemis");
+    EXPECT_FALSE(FilmFolderService::FindFolders({}).has_value());
+}
+
 TEST_F(FilmFolderTests, TheCopyThatIsPlayingStaysUntilTheNextOne)
 {
     const auto first{ m_Service.Prepare(m_Folders, MakeFilm(m_Root / "Other" / "first.mov", 0)) };
@@ -299,6 +335,7 @@ namespace
         auto SetUp() -> void override
         {
             FilmFolderTests::SetUp();
+            m_SettingsStore.SetAppDataEnabled(true);
             m_QueueService.SetWorld(m_Folders, [this] { return m_Sight; });
         }
 
@@ -339,6 +376,7 @@ namespace
             this->Update();
             ASSERT_TRUE(m_OpenStore.IsWorking());
             ASSERT_EQ(m_OpenStore.GetRequest()->Target, LobbyOpenTarget::LeaveFilm);
+            EXPECT_FALSE(m_OpenStore.GetRequest()->Film.empty());
             m_OpenStore.SetProgress(LobbyOpenState::Ready, "back");
             m_Sight = {};
             this->Update();
@@ -362,8 +400,12 @@ TEST_F(FilmQueueTests, OnlyOpensAFilmAndLeavesItPlaying)
     this->Update();
     EXPECT_EQ(this->Job(0).State, FilmJobState::Playing);
     EXPECT_FALSE(m_Store.IsWorking());
-    // Its copy is the one MCC has open.
+    // Its copy is the one MCC has open. It goes when the film is over, by whoever closes it.
+    this->Update(10);
     EXPECT_EQ(CountFiles(m_Folders.Movie), 1u);
+    m_Sight = {};
+    this->Update(10);
+    EXPECT_EQ(CountFiles(m_Folders.Movie), 0u);
 }
 
 TEST_F(FilmQueueTests, RecordsOneFilmAfterAnother)
@@ -383,8 +425,8 @@ TEST_F(FilmQueueTests, RecordsOneFilmAfterAnother)
         m_Store.AddSavedMatch({ .File = std::format("{}.gmatch", i), .IsComplete = true });
         this->Update();
         EXPECT_EQ(this->Job(i).State, FilmJobState::Leaving);
-        // The next one is in its place before MCC lists the films again.
-        EXPECT_EQ(CountFiles(m_Folders.Movie), i < 2 ? 2u : 1u);
+        // The next one is in its place before MCC lists the films again. The one before stays until then.
+        EXPECT_EQ(CountFiles(m_Folders.Movie), 2u);
         this->Leave();
         EXPECT_EQ(this->Job(i).State, FilmJobState::Saved);
         EXPECT_EQ(this->Job(i).Match, std::format("{}.gmatch", i));
@@ -506,7 +548,7 @@ TEST_F(FilmQueueTests, NothingIsTouchedWhenItCannotStart)
     EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
     m_LobbyStore.SetProgress(LobbyOpenState::Failed, "over");
 
-    m_Sight.LoaderPhase = 2;
+    m_Sight = FilmSight{ .LoaderPhase = 2, .GameMode = 1 };
     this->Ask({ "one.mov" });
     this->Update();
     EXPECT_TRUE(this->Job(0).Message.contains("running")) << this->Job(0).Message;
@@ -517,7 +559,117 @@ TEST_F(FilmQueueTests, NothingIsTouchedWhenItCannotStart)
     this->Update();
     EXPECT_TRUE(this->Job(0).Message.contains(".gmatch")) << this->Job(0).Message;
 
+    m_SettingsStore.SetMatchRecordingEnabled(true);
+    m_SettingsStore.SetAppDataEnabled(false);
+    this->Ask({ "one.mov" });
+    this->Update();
+    EXPECT_TRUE(this->Job(0).Message.contains("storage")) << this->Job(0).Message;
+
     EXPECT_FALSE(m_OpenStore.IsWorking());
+    EXPECT_EQ(CountFiles(m_Folders.Movie), 0u);
+}
+
+TEST_F(FilmQueueTests, NeverLeavesAFilmTheUserOpened)
+{
+    // While Artemis is on its way to the first one.
+    this->Ask({ "one.mov", "two.mov" });
+    this->Update();
+    m_Sight = FilmSight{ .LoaderPhase = 2, .GameMode = 7, .Frame = 100 };
+    m_OpenStore.SetProgress(LobbyOpenState::Failed, "A game is running.");
+    this->Update();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
+    this->Update();
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Failed);
+    EXPECT_FALSE(m_Store.IsWorking());
+    EXPECT_FALSE(m_OpenStore.IsWorking());
+
+    // After leaving by hand the one Artemis opened.
+    m_Sight = {};
+    this->Ask({ "one.mov" });
+    this->Play();
+    m_Sight = {};
+    this->Update(1);
+    this->Update(1);
+    m_Sight = FilmSight{ .LoaderPhase = 2, .GameMode = 7, .Frame = 100 };
+    this->Update(10);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Closed);
+    EXPECT_FALSE(m_Store.IsWorking());
+    EXPECT_FALSE(m_OpenStore.IsWorking());
+}
+
+TEST_F(FilmQueueTests, AFilmThatWasStartedAndDoesNotOpenIsLeft)
+{
+    this->Ask({ "one.mov" });
+    this->Update();
+    m_Sight = FilmSight{ .LoaderPhase = 1, .GameMode = 7 };
+    m_OpenStore.SetProgress(LobbyOpenState::Failed, "too slow", LobbyOpenProblem::Started);
+    this->Update();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Leaving);
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
+}
+
+TEST_F(FilmQueueTests, CancelGivesUpAFilmThatIsBeingOpened)
+{
+    this->Ask({ "one.mov", "two.mov" });
+    this->Update();
+    m_Store.Cancel();
+    this->Update();
+    EXPECT_TRUE(m_OpenStore.IsCancelAsked());
+    m_OpenStore.SetProgress(LobbyOpenState::Failed, "Cancelled.");
+    this->Update();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Cancelled);
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Cancelled);
+    EXPECT_FALSE(m_Store.IsWorking());
+
+    // One that was only to be opened and had already started is left too.
+    ASSERT_TRUE(m_Store.Request({ .Id = "b", .Films = { m_Root / "Other" / "one.mov" } }));
+    this->Update();
+    EXPECT_FALSE(m_OpenStore.IsCancelAsked());
+    m_Store.Cancel();
+    this->Play();
+    this->Update();
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Cancelled);
+}
+
+TEST_F(FilmQueueTests, ALateGmatchIsNotTheOneOfTheNextFilm)
+{
+    this->Ask({ "one.mov" });
+    this->Update();
+    m_Store.AddSavedMatch({ .File = "before.gmatch", .IsComplete = true });
+    this->Play();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Playing);
+    EXPECT_TRUE(this->Job(0).Match.empty());
+}
+
+TEST_F(FilmQueueTests, TheNextFilmWaitsUntilMccClosesTheLastOne)
+{
+    m_Sight.LoaderPhase = 3;
+    this->Ask({ "one.mov", "two.mov" });
+    this->Update();
+    this->Update(59);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Preparing);
+    this->Update(1);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
+    this->Update();
+    // It clears the mode before the phase.
+    m_Sight = FilmSight{ .LoaderPhase = 2, .GameMode = 0 };
+    this->Update();
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Preparing);
+    m_Sight = {};
+    this->Update();
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Opening);
+}
+
+TEST_F(FilmQueueTests, TheCopiesOfAProcessThatEndedAreDeleted)
+{
+    ASSERT_TRUE(m_Service.Prepare(m_Folders, MakeFilm(m_Root / "Other" / "one.mov", 0)).has_value());
+    m_Sight = FilmSight{ .LoaderPhase = 2, .GameMode = 1 };
+    this->Update();
+    EXPECT_EQ(CountFiles(m_Folders.Movie), 1u);
+    m_Sight = {};
+    this->Update(5);
     EXPECT_EQ(CountFiles(m_Folders.Movie), 0u);
 }
 

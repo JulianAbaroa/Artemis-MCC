@@ -16,6 +16,7 @@ namespace Engine::Match::State
         const std::scoped_lock lock{ m_Mutex };
         if (m_Status.State == LobbyOpenState::Working) return false;
 
+        m_IsCancelAsked.store(false);
         const bool isAvailable{ m_UnavailableReason.empty() };
         m_Request = LobbyOpenRequest{ .Number = m_Request.Number + 1, .Time = steady_clock::now(), .Id = id, .Target = target,
             .Film = std::move(film) };
@@ -54,6 +55,17 @@ namespace Engine::Match::State
         m_Status.Problem = problem;
         m_IsWorking.store(state == LobbyOpenState::Working);
         return true;
+    }
+
+    auto LobbyOpenStore::AskCancel() -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (m_Status.State == LobbyOpenState::Working) m_IsCancelAsked.store(true);
+    }
+
+    auto LobbyOpenStore::IsCancelAsked() const -> bool
+    {
+        return m_IsCancelAsked.load();
     }
 
     auto LobbyOpenStore::SetUnavailable(std::string reason) -> void

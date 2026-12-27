@@ -44,18 +44,19 @@ is open (`MatchCycleStore::IsLobbyOpen`) or as Failed with the reason (150 s in 
 The same service opens the Theater (0x32c42c) instead of the lobby when the request says so (`LobbyOpenTarget::Theatre`): the same way to the main menu and the same checks before the button.
 
 A film of the Theater by its path (BOT4), only for a request in the `FilmQueueStore`. Three pieces, so the thread of MCC never touches the disk:
-- `FilmFolderService` (film thread). MCC lists only its `Movie` folder, and when the Theater opens or a game closes it keeps the 12 newest films and deletes the rest (0x47b300). `Prepare` copies the film there as
-  `artemis_<name>_<hash>.mov` with the date of now, unless it is already there and safe, and first keeps every film of the user in danger in `<storage>/FilmBackup`: the ones that are not among the 11 newest by the date of writing
+- `FilmFolderService` (film thread). MCC lists only its `Movie` folder, and when the Theater opens or a game closes it keeps the 12 newest films and deletes the rest (0x47b300). `Prepare` first keeps every film of the user in danger
+  in `%LOCALAPPDATA%/ArtemisFilmBackup` (next to the storage and not in it, because Settings can delete the storage whole), and then copies the film there as `artemis_<name>_<hash>.mov` with the date of now, unless it is already there and safe. In danger are the ones that are not among the 11 newest by the date of writing
   or by the one of creation, counting the ones of `autosave`. Each copy is compared byte by byte and gets its name only when it is whole. If anything fails the Theater is not opened. It deletes only the copies of its own list
-  (`<storage>/film_copies.txt`, with their size), and never changes a file of the user.
+  (`<storage>/film_copies.txt`, with their size), and never changes a file of the user. A film of `Movie` that MCC deleted meanwhile is taken from its backup.
 - `FilmOpenService` (MCC thread, `LifecycleUpdateDetour`, after `LobbyOpenService`). `Decide` (pure) asks for the Theater, waits until it is quiet for 1 s with its list ready and no dialog, finds the film by its file name among the
   ones of Reach, writes its id in the screen (`+0xff4`), calls START (0x35b3ec) and checks that the path MCC took is the one of the film. If the film is not listed it goes back to the main menu once (0x34ee9c with the session of
-  0x34cef8 and mode 0, what the back button does) and in again, so MCC lists again. Ready when the film is in the game, Failed with the reason (240 s to START, 30 s to begin to load, 180 s to be in the game). A running game is never touched.
+  0x34cef8 and mode 0, what the back button does) and in again, so MCC lists again. Ready when the film is in the game, Failed with the reason (240 s to START, 30 s to begin to load, 180 s to be in the game). A running game is never touched. `FilmOpenStore::AskCancel` gives it up before START, and the way to the Theater ends with it.
   A request `LeaveFilm` takes MCC out of the film (`DecideLeave`, pure): it calls 0x1edbe4 once, the function of the pause menu, and is Ready when MCC is quiet for 1 s in the Theater or in the main menu, Failed after 60 s. A game
-  that is not a film is never left.
+  that is not a film is never left, nor a film with another path than the one of the request.
 - `FilmQueueService` (film thread) joins both. A request opens one film and leaves it playing, or records a list: for each film it prepares the folder, opens it, waits until its `.gmatch` is closed (`FilmQueueStore::AddSavedMatch`, which
   `Mod` calls from the writer of the matches), copies the next film, so MCC lists it when it comes back, and leaves. Each film ends as Saved, Closed (MCC closed it at its first second), NotListed, Failed (the reason is in the message: a
-  time limit, a film that stands still for 60 s, one MCC closed before its end) or Cancelled, and none of them stops the rest. The speed of the request goes back to the one before at the end, and the copies are deleted.
+  time limit, a film that stands still for 60 s, one MCC closed before its end) or Cancelled, and none of them stops the rest. A film that closed by itself, or that failed before START, is not left: whatever runs then is of the user. The speed of the request goes back to the one before at the end, and the copies are
+  deleted as soon as there is no request and no game (also the ones of a process that ended).
   Known limit: a dialog of MCC that stays open after a bad film is not closed by Artemis, and the next films wait for it until their time ends.
 `Resolve` checks the build and each function, the two of the back button through the calls of 0x32c42c. With anything else, ERROR and every request fails.
 

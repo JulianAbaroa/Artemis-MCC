@@ -54,7 +54,7 @@ export namespace Mod::Match::Type
         MatchWriterOptions Writer{};
         // Clock of the names of the files. Empty = the system clock.
         std::function<std::chrono::system_clock::time_point()> Now{};
-        // Called with each file that got its END block and its name, and whether the match is complete. Writer thread. Empty = nobody.
-        std::function<void(const std::filesystem::path& file, bool isComplete)> OnSaved{};
+        // Called with each file that got its END block and its name, and how the match ended. Writer thread. Empty = nobody.
+        std::function<void(const std::filesystem::path& file, bool isComplete, std::string_view reason)> OnSaved{};
     };
 }

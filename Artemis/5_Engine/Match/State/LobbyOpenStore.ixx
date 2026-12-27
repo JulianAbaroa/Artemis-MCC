@@ -43,6 +43,10 @@ export namespace Engine::Match::State
         // return: Whether the status changed.
         auto SetProgress(LobbyOpenState state, std::string message, LobbyOpenProblem problem = LobbyOpenProblem::None) -> bool;
 
+        // Asks to give up the request being served. The thread of MCC does it, unless the film was already started. Forgotten with the next request.
+        auto AskCancel() -> void;
+        auto IsCancelAsked() const -> bool;
+
         // From here on every request fails with the reason, the one being served too.
         auto SetUnavailable(std::string reason) -> void;
 
@@ -52,6 +56,7 @@ export namespace Engine::Match::State
         LobbyOpenStatus m_Status{};
         std::string m_UnavailableReason{};
         std::atomic<bool> m_IsWorking{ false };
+        std::atomic<bool> m_IsCancelAsked{ false };
     };
 
     // The request to open a film of the Theater, apart from the one of the lobby because it makes one of those to get to the Theater (BOT4).

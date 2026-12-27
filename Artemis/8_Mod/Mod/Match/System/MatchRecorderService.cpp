@@ -331,7 +331,7 @@ namespace Mod::Match::System
         m_Log.Message("[MatchRecorderService] INFO: Match saved to {} ({:.1f} MB, {}).", file->Final.string(), static_cast<double>(file->Bytes) / 1e6,
             end.IsComplete ? "complete" : "not complete");
 
-        if (m_Options.OnSaved) m_Options.OnSaved(file->Final, end.IsComplete);
+        if (m_Options.OnSaved) m_Options.OnSaved(file->Final, end.IsComplete, end.Reason);
     }
 
     auto IsFilmAtEnd(std::int32_t frame, std::int32_t read, std::int32_t required, float scale) -> bool

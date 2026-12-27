@@ -26,8 +26,8 @@ namespace
     using std::filesystem::file_time_type;
     using std::filesystem::path;
 
-    // Folders and list of Artemis inside its folder of LOCALAPPDATA.
-    constexpr std::string_view k_BackupFolder{ "FilmBackup" };
+    // Folder of the backups, next to the one of Artemis in LOCALAPPDATA, and the list inside that one.
+    constexpr std::string_view k_BackupFolder{ "ArtemisFilmBackup" };
     constexpr std::string_view k_ListFile{ "film_copies.txt" };
 
     // End of the name of a file that is not whole yet. MCC does not list it.
@@ -50,6 +50,12 @@ namespace
     {
         std::string text{};
         for (const wchar_t character : file.wstring()) text += character >= L' ' && character <= L'~' ? static_cast<char>(character) : '?';
+        return text;
+    }
+
+    auto ToLower(std::wstring text) -> std::wstring
+    {
+        for (wchar_t& character : text) character = static_cast<wchar_t>(std::towlower(character));
         return text;
     }
 
@@ -107,21 +113,22 @@ namespace Engine::Match::System
         {
             const path temporary{ path{ folder } / "MCC" / "Temporary" };
             result = FilmFolders{ .Movie = temporary / "UserContent" / "HaloReach" / "Movie", .Autosave = temporary / "HaloReach" / "autosave",
-                .Backup = appData / k_BackupFolder, .List = appData / k_ListFile };
+                .Backup = appData.parent_path() / k_BackupFolder, .List = appData / k_ListFile };
         }
 
         CoTaskMemFree(folder);
         return result;
     }
 
-    auto FilmFolderService::Prepare(const FilmFolders& folders, const path& film, std::string_view playing) const -> std::expected<std::string, std::string>
+    auto FilmFolderService::Prepare(const FilmFolders& folders, const path& film, std::string_view playing) -> std::expected<std::string, std::string>
     {
         try
         {
-            if (!film.is_absolute() || !std::filesystem::is_regular_file(film)) return std::unexpected("there is no film " + Describe(film));
+            const path file{ film.is_absolute() ? this->FindFilm(folders, film) : path{} };
+            if (file.empty()) return std::unexpected("there is no film " + Describe(film));
 
             // With the letters the disk has, so a name can be compared.
-            return this->PrepareFilm(folders, std::filesystem::canonical(film), playing);
+            return this->PrepareFilm(folders, std::filesystem::canonical(file), playing);
         }
         catch (const std::exception& exception)
         {
@@ -129,7 +136,7 @@ namespace Engine::Match::System
         }
     }
 
-    auto FilmFolderService::PrepareFilm(const FilmFolders& folders, const path& film, std::string_view playing) const -> std::string
+    auto FilmFolderService::PrepareFilm(const FilmFolders& folders, const path& film, std::string_view playing) -> std::string
     {
         if (!HasExtension(film, k_FilmExtension)) throw std::runtime_error(Describe(film) + " is not a .mov file");
         if (!std::filesystem::is_directory(folders.Movie)) throw std::runtime_error("MCC has no folder of films (" + Describe(folders.Movie) + ")");
@@ -148,12 +155,17 @@ namespace Engine::Match::System
         std::string name{ ownName };
         const auto inDanger{ FilmFolderService::FindInDanger(FilmFolderService::ListFilms(folders), k_SafeFilmCount) };
         const auto isFilm{ [&](const path& file) { return std::filesystem::equivalent(file, film); } };
-        if (!isInMovie || ownName.contains('?') || std::ranges::any_of(inDanger, isFilm)) name = this->CopyFilm(folders, film);
 
         try
         {
-            // With the copy in its place, which may push one more out.
-            this->KeepFilms(folders);
+            if (!isInMovie || ownName.contains('?') || std::ranges::any_of(inDanger, isFilm))
+            {
+                // Before the copy is there, the one it will push out too: MCC may delete films at any moment.
+                this->KeepFilms(folders, k_SafeFilmCount - 1);
+                name = this->CopyFilm(folders, film);
+            }
+
+            this->KeepFilms(folders, k_SafeFilmCount);
         }
         catch (const std::exception&)
         {
@@ -188,17 +200,28 @@ namespace Engine::Match::System
         return name;
     }
 
-    auto FilmFolderService::KeepFilms(const FilmFolders& folders) const -> void
+    auto FilmFolderService::KeepFilms(const FilmFolders& folders, std::size_t safeCount) -> void
     {
         const std::vector<FilmCopy> copies{ FilmFolderService::ReadCopies(folders) };
 
-        for (const path& film : FilmFolderService::FindInDanger(FilmFolderService::ListFilms(folders), k_SafeFilmCount))
+        for (const path& film : FilmFolderService::FindInDanger(FilmFolderService::ListFilms(folders), safeCount))
         {
             if (!FilmFolderService::IsCopy(folders, copies, film)) this->KeepFilm(folders, film);
         }
     }
 
-    auto FilmFolderService::KeepFilm(const FilmFolders& folders, const path& film) const -> void
+    auto FilmFolderService::FindFilm(const FilmFolders& folders, const path& film) const -> path
+    {
+        std::error_code error{};
+        if (std::filesystem::is_regular_file(film, error)) return film;
+
+        const auto backup{ m_Backups.find(ToLower(film.filename().wstring())) };
+        const bool isBackup{ backup != m_Backups.end() && std::filesystem::equivalent(film.parent_path(), folders.Movie, error)
+            && std::filesystem::is_regular_file(backup->second, error) };
+        return isBackup ? backup->second : path{};
+    }
+
+    auto FilmFolderService::KeepFilm(const FilmFolders& folders, const path& film) -> void
     {
         std::filesystem::create_directories(folders.Backup);
         const file_time_type time{ std::filesystem::last_write_time(film) };
@@ -211,21 +234,26 @@ namespace Engine::Match::System
             if (!std::filesystem::exists(target))
             {
                 CopyWhole(film, target, time);
+                m_Backups[ToLower(film.filename().wstring())] = target;
                 m_Log.Message("[FilmFolderService] INFO: MCC may delete {}, kept a copy in {}.", Describe(film), Describe(target));
                 return;
             }
 
             // It was compared when it was made: the same name, size and date is the same film.
-            if (std::filesystem::file_size(target) == std::filesystem::file_size(film) && std::filesystem::last_write_time(target) == time) return;
+            if (std::filesystem::file_size(target) == std::filesystem::file_size(film) && std::filesystem::last_write_time(target) == time)
+            {
+                m_Backups[ToLower(film.filename().wstring())] = target;
+                return;
+            }
         }
 
         throw std::runtime_error("there is no free name to keep " + Describe(film));
     }
 
-    auto FilmFolderService::RemoveCopies(const FilmFolders& folders, std::span<const std::string> keep) const -> void
+    auto FilmFolderService::RemoveCopies(const FilmFolders& folders, std::span<const std::string> keep) const -> std::size_t
     {
         std::vector<FilmCopy> copies{ FilmFolderService::ReadCopies(folders) };
-        if (copies.empty()) return;
+        if (copies.empty()) return 0;
 
         const std::size_t count{ copies.size() };
         std::erase_if(copies, [&](const FilmCopy& copy) {
@@ -242,6 +270,7 @@ namespace Engine::Match::System
         });
 
         if (copies.size() != count) FilmFolderService::WriteCopies(folders, copies);
+        return copies.size();
     }
 
     auto FilmFolderService::FindInDanger(std::span<const FilmFile> files, std::size_t count) -> std::vector<path>

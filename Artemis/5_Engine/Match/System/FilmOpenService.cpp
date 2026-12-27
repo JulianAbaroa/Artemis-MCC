@@ -143,7 +143,9 @@ namespace Engine::Match::System
 
         const FilmOpenFacts facts{ this->ReadFacts() };
         const steady_clock::time_point now{ steady_clock::now() };
-        FilmOpenStep step{ request->Target == LobbyOpenTarget::LeaveFilm ? FilmOpenService::DecideLeave(facts, request->Time, now, m_Progress)
+        const bool isLeaving{ request->Target == LobbyOpenTarget::LeaveFilm };
+        const bool isGivenUp{ !isLeaving && !m_Progress.IsStarted && m_FilmOpenStore.IsCancelAsked() };
+        FilmOpenStep step{ isGivenUp ? Fail("Cancelled.") : isLeaving ? FilmOpenService::DecideLeave(facts, request->Time, now, m_Progress)
             : FilmOpenService::Decide(facts, request->Time, now, m_Progress) };
 
         if (step.Action == FilmOpenAction::OpenTheatre)
@@ -155,10 +157,21 @@ namespace Engine::Match::System
         {
             if (auto problem{ this->ChooseFilm(*request) }) step = std::move(*problem);
         }
-
-        else if (step.Action == FilmOpenAction::LeaveFilm) this->LeaveFilm();
+        else if (step.Action == FilmOpenAction::LeaveFilm)
+        {
+            // The user may have opened another one since the request was made. Not tried in MCC (P6): it may clear the path once the film runs.
+            const std::string path{ m_FilmProbeService.ReadLaunchPath(m_Functions.ModuleBase) };
+            if (path.empty() || FilmOpenService::IsFileName(path, request->Film)) this->LeaveFilm();
+            else step = Fail(std::format("The film that is open is another one (\"{}\"), it was left as it is.", path));
+        }
 
         if (step.State == LobbyOpenState::Working) m_Progress.Waiting = step.Message;
+
+        // The way to the Theater ends with the request that asked for it, or it would press its button later. This is the thread that serves it.
+        if (step.State == LobbyOpenState::Failed && m_Progress.IsMenuAsked && m_LobbyOpenStore.GetStatus().Id == request->Id)
+        {
+            m_LobbyOpenStore.SetProgress(LobbyOpenState::Failed, "The film was given up.");
+        }
 
         if (m_FilmOpenStore.SetProgress(step.State, step.Message, step.Problem))
         {
@@ -188,12 +201,15 @@ namespace Engine::Match::System
                 return Fail(std::format("MCC closed the film while it loaded (code {}, {}).", facts.EndCode, place), LobbyOpenProblem::Closed);
             }
 
-            if (!progress.IsLoading && isDialogOpen) return Fail("MCC shows a dialog and does not start the film. Close it by hand.");
+            if (!progress.IsLoading && isDialogOpen)
+            {
+                return Fail("MCC shows a dialog and does not start the film. Close it by hand.", LobbyOpenProblem::Started);
+            }
 
             if (elapsed >= k_FilmLoadTimeout || (!progress.IsLoading && elapsed >= k_CountdownTimeout))
             {
                 return Fail(std::format("MCC did not have the film in the game {} s after START (loader {}, {}).",
-                    std::chrono::duration_cast<seconds>(elapsed).count(), facts.LoaderPhase, place));
+                    std::chrono::duration_cast<seconds>(elapsed).count(), facts.LoaderPhase, place), LobbyOpenProblem::Started);
             }
 
             return Wait(progress.IsLoading ? "MCC is loading the film." : "START pressed, waiting for MCC to load the film.");
@@ -349,7 +365,7 @@ namespace Engine::Match::System
 
         // START refuses in silence, or with a dialog of its own when there is someone else in the session or the map is not installed.
         const std::string path{ m_FilmProbeService.ReadLaunchPath(m_Functions.ModuleBase) };
-        if (!FilmOpenService::IsFileName(path, name)) return Fail(std::format("MCC did not take {}, it has \"{}\".", name, path));
+        if (!FilmOpenService::IsFileName(path, name)) return Fail(std::format("MCC did not take {}, it has \"{}\".", name, path), LobbyOpenProblem::Started);
 
         m_Log.Message("[FilmOpenService] INFO: START of {} pressed ({} s long).", name, film.Seconds);
         return std::nullopt;

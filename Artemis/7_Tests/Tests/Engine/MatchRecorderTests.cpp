@@ -334,7 +334,9 @@ TEST_F(MatchRecorderTests, TellsEachFileThatGotItsName)
 {
     std::vector<std::pair<std::string, bool>> saved{};
     m_Recorder->Configure(MatchRecorderOptions{ .Directory = m_Directory, .Pid = k_Pid,
-        .OnSaved = [&saved](const std::filesystem::path& file, bool isComplete) { saved.emplace_back(file.extension().string(), isComplete); } });
+        .OnSaved = [&saved](const std::filesystem::path& file, bool isComplete, std::string_view reason) {
+            saved.emplace_back(std::format("{} {}", file.extension().string(), reason), isComplete);
+        } });
 
     this->Begin();
     m_Recorder->Record(MakeTick(0), 0);
@@ -347,7 +349,7 @@ TEST_F(MatchRecorderTests, TellsEachFileThatGotItsName)
     m_Recorder->Record(MakeTick(0), 0);
     m_Recorder->End("unload", false);
     this->Drain();
-    EXPECT_EQ(saved, (std::vector<std::pair<std::string, bool>>{ { ".gmatch", true }, { ".gmatch", false } }));
+    EXPECT_EQ(saved, (std::vector<std::pair<std::string, bool>>{ { ".gmatch film_end", true }, { ".gmatch unload", false } }));
 }
 
 TEST(FilmEndTests, OnlyAFilmWithEverythingShownAndStoppedIsAtItsEnd)

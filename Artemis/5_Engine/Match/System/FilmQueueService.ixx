@@ -71,15 +71,22 @@ export namespace Engine::Match::System
         std::optional<FilmFolders> m_Folders{};
         FilmQueueProgress m_Progress{};
 
+        // There may be copies in the folder of MCC. True at first: a process that ended may have left some.
+        bool m_IsCopyLeft{ true };
+        steady_clock::time_point m_LastCleaning{};
+
+        // Deletes the copies when no request needs them and no game is open: each one takes the place of a film of the user.
+        auto RemoveCopies() -> void;
+
         // Puts the current film in its place and asks to open it.
-        auto Start(const FilmQueueStatus& status, const FilmQueueRequest& request) -> void;
+        auto Start(const FilmQueueStatus& status, const FilmQueueRequest& request, steady_clock::time_point now) -> void;
         // return: Why no film can be opened now, empty if one can.
         auto FindProblem(const FilmQueueRequest& request) -> std::string;
         auto FollowOpening(const FilmQueueStatus& status, const FilmQueueRequest& request, steady_clock::time_point now) -> void;
         auto FollowFilm(const FilmQueueStatus& status, const FilmQueueRequest& request, steady_clock::time_point now) -> void;
         auto FollowLeaving(const FilmQueueStatus& status) -> void;
 
-        // The current film is over. With a game still open the next film is put in the folder and MCC is asked to leave this one, so its list has the next one.
+        // The current film is over. With it still open the next film is put in the folder and MCC is asked to leave this one, so its list has the next one.
         auto Finish(const FilmQueueStatus& status, FilmJobState result, std::string message) -> void;
         // Tells how the film went and goes on to the next one.
         auto Conclude(FilmJobState result, const std::string& message) -> void;

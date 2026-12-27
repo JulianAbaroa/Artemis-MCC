@@ -358,3 +358,12 @@ def test_the_command_line_of_the_films(monkeypatch, tmp_path, arguments, call):
         monkeypatch.setattr(game, name, lambda *values, name=name: asked.append((name, values)) or 7)
     monkeypatch.setattr(sys, "argv", ["game.py"] + arguments)
     assert game.Main() == 7 and asked == [call]
+
+
+def test_films_survives_a_reading_that_fails_but_not_an_mcc_that_ended(monkeypatch, tmp_path, capsys):
+    artemis = Queue(monkeypatch, tmp_path, ("Saved",) * 4)
+    monkeypatch.setattr(game, "Bench", lambda: None if 8 < artemis.clock < 14 else artemis.Bench())
+    assert game.Films([f"C:\\{i}.mov" for i in range(4)], 0.0, 3600, 100, artemis.Sleep, artemis.Now) == 0
+    monkeypatch.setattr(game, "Bench", lambda: dict(artemis.Bench(), _alive=False))
+    assert game.FollowFilms(100, artemis.Sleep, artemis.Now) == 1
+    assert "does not answer" in capsys.readouterr().out

@@ -638,7 +638,7 @@ namespace DevTools::Workbench::Bench::System
                 m_FilmQueueStore.Request(std::move(request));
             }
             scenario.Tooltip("Opens each film from the menus of MCC, records its .gmatch at the speed of Films above, and leaves it. MCC keeps 12 films: the "
-                "ones of yours it would delete are first copied to the FilmBackup folder of the storage.");
+                "ones of yours it would delete are first copied to the ArtemisFilmBackup folder of LOCALAPPDATA.");
         }
 
         for (const FilmJob& job : films.Jobs)

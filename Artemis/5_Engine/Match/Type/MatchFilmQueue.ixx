@@ -67,6 +67,8 @@ export namespace Engine::Match::Type::FilmQueue
     {
         std::filesystem::path File{};
         bool IsComplete{ false };
+        // Why the recording ended.
+        std::string Reason{};
     };
 
     // What is seen of the game while a film plays.
@@ -92,8 +94,12 @@ export namespace Engine::Match::Type::FilmQueue
         std::chrono::steady_clock::time_point StartTime{};
         std::int32_t Frame{ 0 };
         std::chrono::steady_clock::time_point FrameTime{};
-        // Since when the film is not in the game any more.
+        // Since when the film is not in the game any more, and whether two looks in a row said so. From there on whatever MCC runs is not the film.
         std::optional<std::chrono::steady_clock::time_point> GoneSince{};
+        bool IsGone{ false };
+
+        // Since when the next film waits for MCC to close the last one.
+        std::optional<std::chrono::steady_clock::time_point> ClosingSince{};
 
         // How the film ended, told once MCC is back in its menus.
         FilmJobState Result{ FilmJobState::Failed };

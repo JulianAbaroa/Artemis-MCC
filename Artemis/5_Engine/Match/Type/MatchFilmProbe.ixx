@@ -100,6 +100,7 @@ export namespace Engine::Match::Type::FilmProbe
     inline constexpr std::size_t k_LoaderTargetOffset{ 0x2BFD8 };
     inline constexpr std::size_t k_LoaderPhaseOffset{ 0x2BFDC };
     inline constexpr std::int32_t k_InGameLoaderPhase{ 2 };
+    inline constexpr std::int32_t k_ClosingLoaderPhase{ 3 };
 
     // Configuration of the game MCC launches: its mode, and the path of the film as a string of MCC.
     inline constexpr std::size_t k_GameModeOffset{ 0x64 };

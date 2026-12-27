@@ -12,7 +12,7 @@ keep waiting.
     python Tools/game.py lobby                   Take MCC from its first screen to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
                                                  Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
     python Tools/game.py film PATH.mov           Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus.
-                                                 Artemis copies it to the films of MCC, and first keeps in its folder FilmBackup every film of yours MCC could delete. Writes build/game/film.txt.
+                                                 Artemis copies it to the films of MCC, and first keeps in the folder ArtemisFilmBackup of LOCALAPPDATA every film of yours MCC could delete. Writes build/game/film.txt.
     python Tools/game.py films PATH.mov... | LIST.txt [--speed N] [--limit S]
                                                  Record the .gmatch of each film, one after the other and without hands (BOT4): opens it as "film" does, plays it at x N (0.1 to 10, default the
                                                  speed that is set), leaves it at its end and goes on with the next. LIST.txt has a path per line. A film that takes more than S seconds
@@ -352,11 +352,17 @@ def Films(names, speed=0.0, limit=3600, timeout=170.0, sleep=time.sleep, now=tim
 def FollowFilms(timeout=170.0, sleep=time.sleep, now=time.time):
     """Waits until the films of the last request are over and prints how they went."""
     start, last = now(), None
+    alive = start
     while True:
         state = Bench()
         if not state or not state["_alive"]:
-            print("films FAIL: the bench does not answer (was MCC closed?)")
-            return 1
+            # One reading may fail while Artemis writes the file.
+            if now() - alive >= 15:
+                print("films FAIL: the bench does not answer (was MCC closed?)")
+                return 1
+            sleep(1)
+            continue
+        alive = now()
         film = state.get("film") or {}
         if not film.get("jobs"):
             print("films FAIL: no films were asked for since MCC started")

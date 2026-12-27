@@ -138,11 +138,14 @@ export namespace Engine::Match::Type::LobbyOpen
     // Why a film could not be opened, for the ones a queue tells apart. The message says the rest.
     enum class LobbyOpenProblem : std::uint8_t
     {
+        // Before START was pressed: whatever MCC runs is not the film.
         None,
         // MCC does not have it in its list.
         NotListed,
         // MCC closed it while it loaded.
-        Closed
+        Closed,
+        // After START was pressed: MCC may still open it.
+        Started
     };
 
     // Request of a tool to open something. Number tells a request from the one before.
