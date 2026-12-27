@@ -6,7 +6,9 @@ import std;
 
 namespace
 {
+    using Engine::Match::State::FilmQueueStore;
     using Engine::Match::Type::FilmQueue::SavedMatch;
+    using Engine::Match::Type::FilmStall::FilmStallKind;
     using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenStatus;
@@ -99,7 +101,7 @@ namespace Engine::Match::System
         {
         case FilmJobState::Opening: return this->FollowOpening(status, request, now);
         case FilmJobState::Playing: return this->FollowFilm(status, request, now);
-        case FilmJobState::Leaving: return this->FollowLeaving(status);
+        case FilmJobState::Leaving: return this->FollowLeaving(status, now);
         default: return this->Start(status, request, now);
         }
     }
@@ -186,6 +188,7 @@ namespace Engine::Match::System
         m_Progress.FrameTime = now;
         m_Progress.GoneSince.reset();
         m_Progress.IsGone = false;
+        m_FilmStallService.Begin(now);
         m_FilmQueueStore.SetProgress(FilmJobState::Playing, "Playing the film.");
     }
 
@@ -203,6 +206,9 @@ namespace Engine::Match::System
             m_Progress.Frame = *sight.Frame;
             m_Progress.FrameTime = now;
         }
+
+        if (isInGame && sight.Frame) m_FilmStallService.Update(*sight.Frame, now);
+        else if (m_Progress.IsGone) m_FilmStallService.End(now);
 
         if (const std::optional<SavedMatch> match{ m_FilmQueueStore.TakeSavedMatch() })
         {
@@ -228,7 +234,11 @@ namespace Engine::Match::System
 
         if (now - m_Progress.FrameTime >= k_StillTimeout)
         {
-            return this->Finish(status, FilmJobState::Failed, std::format("The film stopped at frame {} and its .gmatch was not closed.", m_Progress.Frame));
+            const FilmStallKind kind{ m_FilmStallService.GetKind() };
+            m_FilmStallService.TellAgain(now);
+            m_Progress.IsStill = true;
+            return this->Finish(status, FilmJobState::Failed, std::format("The film stopped at frame {} and its .gmatch was not closed{}.", m_Progress.Frame,
+                kind == FilmStallKind::NotDrawing ? ": MCC did not draw" : kind == FilmStallKind::Paused ? ": it was paused, MCC went on drawing" : ""));
         }
     }
 
@@ -241,17 +251,25 @@ namespace Engine::Match::System
         m_Progress.Message = std::move(message);
         m_Progress.IsLeaveAsked = false;
 
-        if (!status.IsCancelled && status.Current + 1 < status.Jobs.size() && m_Folders)
+        if (const auto next{ FilmQueueStore::FindNext(status) }; next && !status.IsCancelled && m_Folders)
         {
             m_FilmQueueStore.SetProgress(FilmJobState::Leaving, "Copying the next film to the folder of MCC.");
-            m_Progress.NextName = m_FilmFolderService.Prepare(*m_Folders, status.Jobs[status.Current + 1].Film, m_Progress.Name);
+            m_Progress.NextName = m_FilmFolderService.Prepare(*m_Folders, status.Jobs[*next].Film, m_Progress.Name);
         }
 
         m_FilmQueueStore.SetProgress(FilmJobState::Leaving, "Leaving the film.");
     }
 
-    auto FilmQueueService::FollowLeaving(const FilmQueueStatus& status) -> void
+    auto FilmQueueService::FollowLeaving(const FilmQueueStatus& status, steady_clock::time_point now) -> void
     {
+        // Only one that already stood still: a film that ended is still until MCC closes it.
+        if (m_FilmStallService.GetKind() != FilmStallKind::None)
+        {
+            const FilmSight sight{ m_LookAtFilm() };
+            if (sight.LoaderPhase != k_InGameLoaderPhase || sight.GameMode != k_FilmGameMode) m_FilmStallService.End(now);
+            else if (sight.Frame) m_FilmStallService.Update(*sight.Frame, now);
+        }
+
         // The .gmatch of a film that is cut is closed while MCC leaves.
         if (const std::optional<SavedMatch> match{ m_FilmQueueStore.TakeSavedMatch() }; match && status.Jobs[status.Current].Match.empty())
         {
@@ -272,12 +290,15 @@ namespace Engine::Match::System
     auto FilmQueueService::Conclude(FilmJobState result, const std::string& message) -> void
     {
         const FilmQueueStatus status{ m_FilmQueueStore.GetStatus() };
-        const std::string text{ std::format("Film {} of {}: {}", status.Current + 1, status.Jobs.size(), message) };
+        const std::string& firstTry{ status.Jobs[status.Current].FirstTry };
+        const std::string told{ firstTry.empty() ? message : std::format("Second try: {} First try: {}", message, firstTry) };
+        const std::string text{ std::format("Film {} of {}: {}", status.Current + 1, status.Jobs.size(), told) };
         if (result == FilmJobState::Saved || result == FilmJobState::Playing) m_Log.Message("[FilmQueueService] INFO: {}", text);
         else m_Log.Message("[FilmQueueService] WARNING: {}", text);
 
         m_Progress.IsGone = false;
-        m_FilmQueueStore.SetProgress(result, message);
+        if (std::exchange(m_Progress.IsStill, false) && m_FilmQueueStore.Retry(message)) m_Log.Message("[FilmQueueService] INFO: It is tried again at the end.");
+        else m_FilmQueueStore.SetProgress(result, told);
         m_FilmQueueStore.Advance();
         if (!m_FilmQueueStore.IsWorking()) this->EndQueue();
     }

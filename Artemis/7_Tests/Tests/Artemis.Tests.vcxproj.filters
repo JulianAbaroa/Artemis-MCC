@@ -183,6 +183,9 @@
     <ClCompile Include="Engine\FilmFolderTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Engine\FilmStallTests.cpp">
+      <Filter>Engine</Filter>
+    </ClCompile>
     <ClCompile Include="Engine\MatchConfigTests.cpp">
       <Filter>Engine</Filter>
     </ClCompile>

@@ -49,6 +49,8 @@ export namespace Engine::Match::Type::FilmQueue
         std::string Message{};
         // The .gmatch, also when it is not whole.
         std::filesystem::path Match{};
+        // How the first try went, for a film that is tried again. Empty in the first one.
+        std::string FirstTry{};
     };
 
     struct FilmQueueStatus
@@ -105,6 +107,8 @@ export namespace Engine::Match::Type::FilmQueue
         FilmJobState Result{ FilmJobState::Failed };
         std::string Message{};
         bool IsLeaveAsked{ false };
+        // It failed because it stood still, so it is tried again.
+        bool IsStill{ false };
 
         // Speed the queue set, and the one that was set before, to put it back. Only if the queue changed it.
         float Speed{ 0.0f };

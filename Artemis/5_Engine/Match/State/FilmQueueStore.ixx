@@ -41,7 +41,16 @@ export namespace Engine::Match::State
         auto SetProgress(FilmJobState state, std::string message) -> bool;
         auto SetMatch(std::filesystem::path file) -> void;
 
-        // Goes on to the next film, or ends the request after the last one or if it was cancelled: then the rest are marked as Cancelled.
+        // Leaves the current film to be tried again after all the others, with its .gmatch forgotten. Only once for each film.
+        // param message: How it went.
+        // return: False if it is not tried again: it already was, or the request was cancelled.
+        auto Retry(std::string message) -> bool;
+
+        // return: The film that comes after the current one: the next one that waits, and then the ones that are tried again. Nothing after the last one.
+        static auto FindNext(const FilmQueueStatus& status) -> std::optional<std::size_t>;
+
+        // Goes on to the next film, or ends the request after the last one or if it was cancelled: then the rest are marked as Cancelled, and the ones that were
+        // going to be tried again as Failed.
         auto Advance() -> void;
 
         // Tells that a .gmatch was closed. Kept only while a request is being served.

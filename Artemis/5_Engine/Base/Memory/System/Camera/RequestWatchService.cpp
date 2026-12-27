@@ -26,6 +26,8 @@ namespace Engine::Base::Memory::System
 {
     auto RequestWatchService::Update(std::uint32_t gameThread, steady_clock::time_point now) -> void
     {
+        m_PresentBeatStore.BeatGame(gameThread);
+
         if (!m_IsStarted)
         {
             m_IsStarted = true;

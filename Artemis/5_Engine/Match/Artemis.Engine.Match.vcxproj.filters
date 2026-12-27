@@ -97,6 +97,18 @@
     <ClCompile Include="System\FilmQueueService.ixx">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="System\HostLookService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\HostLookService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmStallService.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="System\FilmStallService.ixx">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="System\LobbyProbeService.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -134,6 +146,9 @@
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchFilmQueue.ixx">
+      <Filter>Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Type\MatchFilmStall.ixx">
       <Filter>Type</Filter>
     </ClCompile>
     <ClCompile Include="Type\MatchLobbyProbe.ixx">

@@ -4,6 +4,7 @@
 import Common.Log.System;
 import Services.Settings.State;
 import Engine.Base.Film.State;
+import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Match.Type;
 import Engine.Match.State;
@@ -18,6 +19,7 @@ namespace
 {
     using Common::Log::System::Log;
     using Engine::Base::Film::State::FilmSpeedStore;
+    using Engine::Base::Memory::State::PresentBeatStore;
     using Engine::Base::Memory::System::AOBService;
     using Engine::Base::Memory::System::MemoryReaderService;
     using Engine::Match::State::FilmOpenStore;
@@ -27,6 +29,8 @@ namespace
     using Engine::Match::System::FilmOpenService;
     using Engine::Match::System::FilmProbeService;
     using Engine::Match::System::FilmQueueService;
+    using Engine::Match::System::FilmStallService;
+    using Engine::Match::System::HostLookService;
     using Engine::Match::System::LobbyProbeService;
     using Engine::Match::Type::FilmFolder::FilmFile;
     using Engine::Match::Type::FilmFolder::FilmFolders;
@@ -34,6 +38,8 @@ namespace
     using Engine::Match::Type::FilmQueue::FilmJobState;
     using Engine::Match::Type::FilmQueue::FilmQueueRequest;
     using Engine::Match::Type::FilmQueue::FilmSight;
+    using Engine::Match::Type::FilmStall::FrameBeats;
+    using Engine::Match::Type::FilmStall::WindowSight;
     using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
@@ -360,8 +366,12 @@ namespace
         FilmOpenStore m_OpenStore{};
         FilmOpenService m_OpenService{ m_Log, m_AOBService, m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService, m_LobbyStore, m_OpenStore };
         FilmQueueStore m_Store{};
-        FilmQueueService m_QueueService{ m_Log, m_SettingsStore, m_SpeedStore, m_Service, m_OpenService, m_LobbyStore, m_OpenStore, m_Store };
+        PresentBeatStore m_BeatStore{};
+        HostLookService m_HostLookService{ m_MemoryReaderService };
+        FilmStallService m_StallService{ m_Log, m_BeatStore, m_HostLookService };
+        FilmQueueService m_QueueService{ m_Log, m_SettingsStore, m_SpeedStore, m_Service, m_OpenService, m_StallService, m_LobbyStore, m_OpenStore, m_Store };
         FilmSight m_Sight{};
+        FrameBeats m_Beats{};
         steady_clock::time_point m_Now{ steady_clock::now() };
 
         auto SetUp() -> void override
@@ -369,6 +379,7 @@ namespace
             FilmFolderTests::SetUp();
             m_SettingsStore.SetAppDataEnabled(true);
             m_QueueService.SetWorld(m_Folders, [this] { return m_Sight; });
+            m_StallService.SetWorld([this] { return m_Beats; }, [] { return WindowSight{}; }, [](std::uint32_t) { return std::vector<std::string>{}; });
         }
 
         auto Update(int time = 0) -> void
@@ -412,6 +423,24 @@ namespace
             m_OpenStore.SetProgress(LobbyOpenState::Ready, "back");
             m_Sight = {};
             this->Update();
+        }
+
+        // Plays the film that is asked for and lets it stand still until it is left. Present goes on, one second at a time, or not.
+        auto PlayStill(bool isDrawing) -> void
+        {
+            this->Play();
+            m_Sight.Frame = 700;
+            for (int i = 0; i <= 60; ++i)
+            {
+                if (isDrawing) ++m_Beats.PresentFrames;
+                this->Update(1);
+            }
+            this->Leave();
+        }
+
+        auto CountLog(std::string_view text) const -> std::size_t
+        {
+            return static_cast<std::size_t>(std::ranges::count_if(m_Sink.m_Messages, [&](const auto& message) { return message.Tag.contains(text) || message.Message.contains(text); }));
         }
     };
 }
@@ -535,13 +564,107 @@ TEST_F(FilmQueueTests, AFilmHasALimitAndMustMove)
     EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
     EXPECT_TRUE(this->Job(0).Message.contains("1000 s")) << this->Job(0).Message;
 
+    // One that did not end in its time is not tried again.
+    EXPECT_TRUE(this->Job(0).FirstTry.empty());
+
     this->Play();
     this->Update(59);
     EXPECT_EQ(this->Job(1).State, FilmJobState::Playing);
     this->Update(1);
     this->Leave();
-    EXPECT_EQ(this->Job(1).State, FilmJobState::Failed);
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Waiting);
     EXPECT_TRUE(this->Job(1).Message.contains("stopped")) << this->Job(1).Message;
+}
+
+TEST_F(FilmQueueTests, AFilmThatStoodStillIsTriedAgainAtTheEnd)
+{
+    this->Ask({ "one.mov", "two.mov", "three.mov" }, 8.0f);
+    this->PlayStill(false);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Waiting);
+    EXPECT_TRUE(this->Job(0).Message.starts_with("It is tried again at the end.")) << this->Job(0).Message;
+    EXPECT_TRUE(this->Job(0).Message.contains("MCC did not draw")) << this->Job(0).Message;
+    EXPECT_EQ(this->CountLog("MCC does not draw"), 1u);
+    EXPECT_EQ(this->CountLog("The film is left after"), 1u);
+    EXPECT_EQ(this->CountLog("The film was closed"), 1u);
+
+    // The others go first.
+    for (std::size_t i = 1; i < 3; ++i)
+    {
+        EXPECT_EQ(m_Store.GetStatus().Current, i);
+        this->Play();
+        m_Store.AddSavedMatch({ .File = std::format("{}.gmatch", i), .IsComplete = true });
+        this->Update();
+        this->Leave();
+        EXPECT_EQ(this->Job(i).State, FilmJobState::Saved);
+        EXPECT_FALSE(this->Job(i).Message.contains("try")) << this->Job(i).Message;
+    }
+
+    EXPECT_EQ(m_Store.GetStatus().Current, 0u);
+    this->Play();
+    EXPECT_EQ(m_SpeedStore.GetRequestedSpeed(), 8.0f);
+    m_Store.AddSavedMatch({ .File = "0.gmatch", .IsComplete = true });
+    this->Update();
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Saved);
+    EXPECT_EQ(this->Job(0).Match, "0.gmatch");
+    EXPECT_TRUE(this->Job(0).Message.starts_with("Second try: ")) << this->Job(0).Message;
+    EXPECT_TRUE(this->Job(0).Message.contains("MCC did not draw")) << this->Job(0).Message;
+    EXPECT_FALSE(m_Store.IsWorking());
+    EXPECT_EQ(CountFiles(m_Folders.Movie), 0u);
+}
+
+TEST_F(FilmQueueTests, AFilmIsTriedAgainOnlyOnce)
+{
+    this->Ask({ "one.mov" });
+    this->PlayStill(true);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Waiting);
+    EXPECT_TRUE(this->Job(0).Message.contains("it was paused")) << this->Job(0).Message;
+    EXPECT_EQ(this->CountLog("The film is paused"), 1u);
+    EXPECT_EQ(this->CountLog("MCC does not draw"), 0u);
+
+    this->PlayStill(false);
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
+    EXPECT_TRUE(this->Job(0).Message.starts_with("Second try: ")) << this->Job(0).Message;
+    EXPECT_TRUE(this->Job(0).Message.contains("First try: ")) << this->Job(0).Message;
+    EXPECT_FALSE(m_Store.IsWorking());
+}
+
+TEST_F(FilmQueueTests, TheSecondTryForgetsTheGmatchOfTheFirst)
+{
+    this->Ask({ "one.mov" });
+    this->Play();
+    this->Update(60);
+    m_Store.AddSavedMatch({ .File = "part.gmatch", .IsComplete = false });
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Waiting);
+    EXPECT_TRUE(this->Job(0).Match.empty());
+}
+
+TEST_F(FilmQueueTests, CancelTellsTheFirstTry)
+{
+    this->Ask({ "one.mov", "two.mov", "three.mov" });
+    this->PlayStill(false);
+    this->Play();
+    m_Store.Cancel();
+    this->Update();
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Failed);
+    EXPECT_TRUE(this->Job(0).Message.starts_with("The film stopped at frame 700")) << this->Job(0).Message;
+    EXPECT_EQ(this->Job(1).State, FilmJobState::Cancelled);
+    EXPECT_EQ(this->Job(2).State, FilmJobState::Cancelled);
+    EXPECT_FALSE(m_Store.IsWorking());
+}
+
+TEST_F(FilmQueueTests, TheEndOfAFilmIsNotAStop)
+{
+    this->Ask({ "one.mov", "two.mov" });
+    this->Play();
+    m_Store.AddSavedMatch({ .File = "one.gmatch", .IsComplete = true });
+    this->Update();
+    for (int i = 0; i < 20; ++i) this->Update(1);
+    this->Leave();
+    EXPECT_EQ(this->Job(0).State, FilmJobState::Saved);
+    EXPECT_EQ(this->CountLog("[FilmStallService]"), 0u);
 }
 
 TEST_F(FilmQueueTests, CancelLeavesTheFilmAndOpensNoMore)

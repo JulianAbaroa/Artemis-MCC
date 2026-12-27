@@ -81,6 +81,10 @@
     <ClCompile Include="System\FilmFolderService.ixx" />
     <ClCompile Include="System\FilmQueueService.cpp" />
     <ClCompile Include="System\FilmQueueService.ixx" />
+    <ClCompile Include="System\HostLookService.cpp" />
+    <ClCompile Include="System\HostLookService.ixx" />
+    <ClCompile Include="System\FilmStallService.cpp" />
+    <ClCompile Include="System\FilmStallService.ixx" />
     <ClCompile Include="System\LobbyProbeService.cpp" />
     <ClCompile Include="System\LobbyProbeService.ixx" />
     <ClCompile Include="System\FilmProbeService.cpp" />
@@ -94,6 +98,7 @@
     <ClCompile Include="Type\MatchFilmOpen.ixx" />
     <ClCompile Include="Type\MatchFilmFolder.ixx" />
     <ClCompile Include="Type\MatchFilmQueue.ixx" />
+    <ClCompile Include="Type\MatchFilmStall.ixx" />
     <ClCompile Include="Type\MatchLobbyProbe.ixx" />
     <ClCompile Include="Type\MatchFilmProbe.ixx" />
   </ItemGroup>

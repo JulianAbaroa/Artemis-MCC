@@ -23,14 +23,14 @@ export namespace Engine::Base::Memory::System
         using RequestLifeStore = Engine::Base::Memory::State::RequestLifeStore;
 
     public:
-        RequestWatchService(Log& log, const PresentBeatStore& presentBeatStore, RequestLifeStore& ownCamera, RequestLifeStore& pov, RequestLifeStore& cameraOverride) :
+        RequestWatchService(Log& log, PresentBeatStore& presentBeatStore, RequestLifeStore& ownCamera, RequestLifeStore& pov, RequestLifeStore& cameraOverride) :
             m_Log(log), m_PresentBeatStore(presentBeatStore), m_Lives{ &ownCamera, &pov, &cameraOverride } {}
         ~RequestWatchService() = default;
 
         RequestWatchService(const RequestWatchService&) = delete;
         auto operator=(const RequestWatchService&) -> RequestWatchService& = delete;
 
-        // Logs what changed since the last line.
+        // Counts the frame of the game and logs what changed since the last line.
         // param gameThread: The thread it runs on.
         // note: Game thread only, after the requests of the frame were read.
         auto Update(std::uint32_t gameThread, steady_clock::time_point now) -> void;
@@ -43,7 +43,7 @@ export namespace Engine::Base::Memory::System
         static constexpr std::size_t k_RequestCount{ 3 };
 
         Log& m_Log;
-        const PresentBeatStore& m_PresentBeatStore;
+        PresentBeatStore& m_PresentBeatStore;
         std::array<RequestLifeStore*, k_RequestCount> m_Lives;
 
         std::array<RequestLogState, k_RequestCount> m_States{};
