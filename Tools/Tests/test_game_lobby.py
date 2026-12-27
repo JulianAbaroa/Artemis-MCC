@@ -254,7 +254,7 @@ def test_film_fails_without_asking_when_it_cannot_be_served(monkeypatch, tmp_pat
     assert text in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("path", [None, "", "C:\\Films\\uno.film", "C:\\Films\\uno.mov\nC:\\Films\\dos.mov"])
+@pytest.mark.parametrize("path", [None, "", "C:\\Films\\uno.gmatch", "C:\\Films\\uno.mov\nC:\\Films\\dos.mov"])
 def test_film_refuses_what_is_not_the_path_of_a_film(monkeypatch, tmp_path, path):
     code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown("", False, "Idle"), path=path)
     assert code == 1 and taken == []
@@ -298,8 +298,8 @@ class Queue:
 def test_films_asks_for_the_list_once_and_tells_how_each_one_went(monkeypatch, tmp_path, capsys):
     (tmp_path / "list.txt").write_text('\ufeffC:\\Films\\a b.mov\n\n"D:\\\u00e1.mov"\n', encoding="utf-8")
     artemis = Queue(monkeypatch, tmp_path, ("Saved", "Saved", "Saved"))
-    assert game.Films([str(tmp_path / "list.txt"), "C:\\c.mov"], 7.5, 1800, 100, artemis.Sleep, artemis.Now) == 0
-    assert len(artemis.taken) == 1 and artemis.taken[0][1:] == ["queue 7.5 1800", "C:\\Films\\a b.mov", "D:\\\u00e1.mov", "C:\\c.mov", ""]
+    assert game.Films([str(tmp_path / "list.txt"), "C:\\c.film"], 7.5, 1800, 100, artemis.Sleep, artemis.Now) == 0
+    assert len(artemis.taken) == 1 and artemis.taken[0][1:] == ["queue 7.5 1800", "C:\\Films\\a b.mov", "D:\\\u00e1.mov", "C:\\c.film", ""]
     out = capsys.readouterr().out
     assert "3 of 3 saved" in out and "a b.mov: how it went -> C:\\m.gmatch" in out
 
@@ -320,7 +320,7 @@ def test_films_goes_on_alone_after_the_timeout_and_can_be_waited_again(monkeypat
 
 
 @pytest.mark.parametrize("names, speed, limit", [
-    (["C:\\a.film"], 0.0, 3600), (["C:\\a.mov"], 11.0, 3600), (["C:\\a.mov"], -1.0, 3600), (["C:\\a.mov"], float("nan"), 3600), (["C:\\a.mov"], 0.0, 0),
+    (["C:\\a.gmatch"], 0.0, 3600), (["C:\\a.mov"], 11.0, 3600), (["C:\\a.mov"], -1.0, 3600), (["C:\\a.mov"], float("nan"), 3600), (["C:\\a.mov"], 0.0, 0),
     (["C:\\a.mov"], 0.0, 99999), (["no_such_list.txt"], 0.0, 3600), (["C:\\a.mov"] * 501, 0.0, 3600)])
 def test_films_refuses_a_bad_request(monkeypatch, tmp_path, names, speed, limit):
     artemis = Queue(monkeypatch, tmp_path)

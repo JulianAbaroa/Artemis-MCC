@@ -618,7 +618,7 @@ namespace DevTools::Workbench::Bench::System
             const DisabledScope scenario{ m_BenchUIStore.IsScenarioRunning(), "A bench scenario is running" };
 
             ImGui::InputTextMultiline("##FilmPaths", m_FilmPaths.data(), m_FilmPaths.size(), ImVec2{ -1.0f, ImGui::GetTextLineHeight() * k_FilmLines });
-            scenario.Tooltip("Path of a film (.mov) per line, from any folder.");
+            scenario.Tooltip("Path of a film (.mov or .film) per line, from any folder.");
 
             ImGui::SetNextItemWidth(k_FilmMinutesWidth);
             ImGui::InputInt("minutes per film", &m_FilmMinutes, 0);

@@ -34,7 +34,7 @@ export namespace Engine::Match::System
         static auto FindFolders(const path& appData) -> std::optional<FilmFolders>;
 
         // Leaves the film in the Movie folder and every film of the user in danger with a copy.
-        // param film: One of the Movie folder that MCC deleted meanwhile is taken from its backup.
+        // param film: A .mov or a .film. One MCC deleted from the Movie folder meanwhile is taken from its backup, and one it moved there from autosave from there.
         // param playing: Name of the copy MCC has open, which stays. Empty if there is none.
         // return: The name of the file in the Movie folder, or why the Theater must not be opened. Then the copy is not left there.
         auto Prepare(const FilmFolders& folders, const path& film, std::string_view playing = {}) -> std::expected<std::string, std::string>;
@@ -65,7 +65,7 @@ export namespace Engine::Match::System
         auto KeepFilms(const FilmFolders& folders, std::size_t safeCount) -> void;
         auto KeepFilm(const FilmFolders& folders, const path& film) -> void;
 
-        // return: The film, or its backup if it was in the Movie folder and is not any more. Empty if there is neither.
+        // return: The film, or where it is now if it was in a folder of MCC and is not any more. Empty if there is neither.
         auto FindFilm(const FilmFolders& folders, const path& film) const -> path;
 
         static auto ListFilms(const FilmFolders& folders) -> std::vector<FilmFile>;

@@ -6,6 +6,7 @@ import std;
 // the oldest ones over its limit (0x47b300).
 export namespace Engine::Match::Type::FilmFolder
 {
+    // The same film has the second one in the autosave folder, and wherever it was copied from there. The Theater lists only the first one.
     inline constexpr std::string_view k_FilmExtension{ ".mov" };
     inline constexpr std::string_view k_AutosaveExtension{ ".film" };
 

@@ -129,6 +129,38 @@ TEST_F(FilmFolderTests, CopiesAFilmFromAnotherFolderWithTheDateOfNow)
     EXPECT_EQ(CountFiles(m_Folders.Movie), 1u);
 }
 
+TEST_F(FilmFolderTests, AFilmWithTheNameOfTheAutosaveIsCopiedAsOneOfTheTheater)
+{
+    const path film{ MakeFilm(m_Root / "Other" / "asq_1.film", 500) };
+    const auto name{ m_Service.Prepare(m_Folders, film) };
+    ASSERT_TRUE(name.has_value()) << name.error();
+    EXPECT_TRUE(name->starts_with("artemis_asq_1_") && name->ends_with(".mov")) << *name;
+    EXPECT_EQ(Read(m_Folders.Movie / *name), "_blfasq_1.film");
+
+    // The Theater does not list one that was put in its folder with that name.
+    const auto other{ m_Service.Prepare(m_Folders, MakeFilm(m_Folders.Movie / "ASQ_2.FILM", 1)) };
+    ASSERT_TRUE(other.has_value()) << other.error();
+    EXPECT_TRUE(other->starts_with("artemis_ASQ_2_") && other->ends_with(".mov")) << *other;
+    EXPECT_TRUE(std::filesystem::exists(m_Folders.Movie / "ASQ_2.FILM"));
+}
+
+TEST_F(FilmFolderTests, AFilmMccMovedFromAutosaveMeanwhileIsTakenFromWhereItIs)
+{
+    MakeFilm(m_Folders.Movie / "asq_1.mov", 1);
+    EXPECT_EQ(m_Service.Prepare(m_Folders, m_Folders.Autosave / "asq_1.film"), "asq_1.mov");
+    EXPECT_FALSE(m_Service.Prepare(m_Folders, m_Root / "Other" / "asq_1.film").has_value());
+    EXPECT_FALSE(m_Service.Prepare(m_Folders, m_Folders.Autosave / "asq_2.film").has_value());
+
+    // And if it was deleted later, from its backup.
+    this->MakeUserFilms(12);
+    MakeFilm(m_Folders.Movie / "asq_1.mov", 900);
+    ASSERT_TRUE(m_Service.Prepare(m_Folders, MakeFilm(m_Root / "Other" / "new.mov", 0)).has_value());
+    std::filesystem::remove(m_Folders.Movie / "asq_1.mov");
+    const auto name{ m_Service.Prepare(m_Folders, m_Folders.Autosave / "asq_1.film") };
+    ASSERT_TRUE(name.has_value()) << name.error();
+    EXPECT_EQ(Read(m_Folders.Movie / *name), "_blfasq_1.mov");
+}
+
 TEST_F(FilmFolderTests, OpensAFilmOfTheFolderWithoutACopy)
 {
     this->MakeUserFilms(5);

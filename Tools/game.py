@@ -11,9 +11,9 @@ keep waiting.
                                                  deploy --launch and launch go on to the lobby (next command); --no-lobby leaves MCC at its first screen.
     python Tools/game.py lobby                   Take MCC from its first screen to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
                                                  Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
-    python Tools/game.py film PATH.mov           Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus.
+    python Tools/game.py film PATH.mov|.film     Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus.
                                                  Artemis copies it to the films of MCC, and first keeps in the folder ArtemisFilmBackup of LOCALAPPDATA every film of yours MCC could delete. Writes build/game/film.txt.
-    python Tools/game.py films PATH.mov... | LIST.txt [--speed N] [--limit S]
+    python Tools/game.py films PATH.mov|.film... | LIST.txt [--speed N] [--limit S]
                                                  Record the .gmatch of each film, one after the other and without hands (BOT4): opens it as "film" does, plays it at x N (0.1 to 10, default the
                                                  speed that is set), leaves it at its end and goes on with the next. LIST.txt has a path per line. A film that takes more than S seconds
                                                  (default 3600) is left. A bad film does not stop the rest. Prints how each one went: Saved with its .gmatch, Closed (MCC closed it at its
@@ -275,14 +275,14 @@ def FilmPath(path):
     """return: the path of a film as the DLL reads it, None if it is not one."""
     if not re.match(r"[A-Za-z]:[\\/]", path or ""):
         path = os.path.abspath(path or "")
-    return path if path.lower().endswith(".mov") and "\n" not in path else None
+    return path if path.lower().endswith((".mov", ".film")) and "\n" not in path else None
 
 
 def Film(path, timeout=170.0, sleep=time.sleep, now=time.time):
     """Asks Artemis to open a film of the Theater by its path and waits until it plays (BOT4, Ask). The path is one of Windows, read by the DLL."""
     film_path = FilmPath(path)
     if film_path is None:
-        print(f"film FAIL: {path} is not a .mov file")
+        print(f"film FAIL: {path} is not a .mov or .film file")
         return 1
 
     def Look(state, id):
@@ -330,7 +330,7 @@ def Films(names, speed=0.0, limit=3600, timeout=170.0, sleep=time.sleep, now=tim
         return 1
     bad = [film for film in films if FilmPath(film) is None]
     if bad or not 1 <= len(films) <= MAX_FILMS:
-        print(f"films FAIL: {bad[0] + ' is not a .mov file' if bad else f'from 1 to {MAX_FILMS} films, not {len(films)}'}")
+        print(f"films FAIL: {bad[0] + ' is not a .mov or .film file' if bad else f'from 1 to {MAX_FILMS} films, not {len(films)}'}")
         return 1
     if not (speed == 0 or MIN_FILM_SPEED <= speed <= MAX_FILM_SPEED) or not 1 <= limit <= MAX_FILM_LIMIT:
         print(f"films FAIL: the speed goes from {MIN_FILM_SPEED} to {MAX_FILM_SPEED} and the limit from 1 to {MAX_FILM_LIMIT} s")
