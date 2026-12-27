@@ -312,7 +312,7 @@ class Queue:
         if self.start is not None and self.film["working"]:
             done = (self.clock - self.start) // 5
             for job, state in list(zip(self.film["jobs"], self.states))[:done]:
-                job.update(state=state, message="how it went", match="C:\\m.gmatch" if state == "Saved" else "")
+                job.update(state=state, message="how it went", match="C:\\m.gmatch" if state == "Saved" else "", poses="C:\\p.gpose" if state == "Saved" else "")
             self.film["current"] = min(done, len(self.film["jobs"]) - 1)
             self.film["working"] = done < len(self.film["jobs"])
 
@@ -323,7 +323,7 @@ def test_films_asks_for_the_list_once_and_tells_how_each_one_went(monkeypatch, t
     assert game.Films([str(tmp_path / "list.txt"), "C:\\c.film"], 7.5, 1800, 100, artemis.Sleep, artemis.Now) == 0
     assert len(artemis.taken) == 1 and artemis.taken[0][1:] == ["queue 7.5 1800", "C:\\Films\\a b.mov", "D:\\\u00e1.mov", "C:\\c.film", ""]
     out = capsys.readouterr().out
-    assert "3 of 3 saved" in out and "a b.mov: how it went -> C:\\m.gmatch" in out
+    assert "3 of 3 saved" in out and "a b.mov: how it went -> C:\\m.gmatch + C:\\p.gpose\n" in out
 
 
 def test_films_fails_if_one_was_not_saved(monkeypatch, tmp_path, capsys):

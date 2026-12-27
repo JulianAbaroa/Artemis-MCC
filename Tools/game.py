@@ -323,7 +323,8 @@ def PrintFilms(film):
     """Prints how each film of the last request went. return: 0 if all were saved, 1 if not."""
     jobs = film.get("jobs") or []
     for job in jobs:
-        print(f"  {job.get('state'):<9} {ntpath.basename(job.get('film') or '')}: {job.get('message') or '-'}" + (f" -> {job['match']}" if job.get("match") else ""))
+        print(f"  {job.get('state'):<9} {ntpath.basename(job.get('film') or '')}: {job.get('message') or '-'}" + (f" -> {job['match']}" if job.get("match") else "") +
+              (f" + {job['poses']}" if job.get("poses") else ""))
     saved = sum(job.get("state") == "Saved" for job in jobs)
     print(f"films {'ok' if jobs and saved == len(jobs) else 'FAIL'}: {saved} of {len(jobs)} saved")
     return 0 if jobs and saved == len(jobs) else 1

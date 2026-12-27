@@ -129,7 +129,8 @@ export namespace Services::Settings::State
         // Says whether the match in progress is recorded without touching the options, or gives it back to them with nothing.
         auto SetMatchRecordingBench(std::optional<bool> value) -> void;
 
-        // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (DA0426). A value under the size of one file (2 GB) counts as one file.
+        // Gigabytes of .gpose files kept in the poses folder: the oldest are deleted when a new file opens. 0 = no limit (DA0426). A value under
+        // the size of one file (2 GB) counts as one file. The films of the session in progress are kept over it (BOT7).
         auto GetPoseKeepGB() const -> std::uint32_t;
         auto SetPoseKeepGB(std::uint32_t value) -> void;
 

@@ -26,6 +26,8 @@ export namespace Mod::Pose::Type
         // Estimate of the memory the frame holds, which the queue counts against its limit.
         std::size_t Bytes{};
         bool IsFlush{};
+        // The frame is of a film.
+        bool IsFilm{};
     };
 
     struct PoseRecorderOptions
@@ -35,6 +37,8 @@ export namespace Mod::Pose::Type
         std::uint32_t Pid{};
         std::uint64_t MaxFileBytes{ k_DefaultMaxFileBytes };
         PoseWriterOptions Writer{};
+        // Called by the writer thread with the file of a film when it starts. It is complete once the film is over.
+        std::function<void(const std::filesystem::path& file)> OnFilmFile{};
         // Clock of the names of the files and of the header. Empty = the system clock.
         std::function<std::chrono::system_clock::time_point()> Now{};
     };

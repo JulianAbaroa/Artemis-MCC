@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Engine::Match::Type::FilmQueue::FilmJob;
+    using Engine::Match::Type::FilmQueue::FilmJobState;
 
     using Engine::Match::Type::FilmQueue::k_MaxQueueFilms;
 }
@@ -68,6 +69,15 @@ namespace Engine::Match::State
         if (m_Status.IsWorking) m_Status.Jobs[m_Status.Current].Match = std::move(file);
     }
 
+    auto FilmQueueStore::SetPoses(std::filesystem::path file) -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (!m_Status.IsWorking) return;
+
+        FilmJob& job{ m_Status.Jobs[m_Status.Current] };
+        if (job.State == FilmJobState::Opening || job.State == FilmJobState::Playing || job.State == FilmJobState::Leaving) job.Poses = std::move(file);
+    }
+
     auto FilmQueueStore::Retry(std::string message) -> bool
     {
         const std::scoped_lock lock{ m_Mutex };
@@ -80,6 +90,7 @@ namespace Engine::Match::State
         job.Message = std::format("It is tried again at the end. {}", message);
         job.FirstTry = std::move(message);
         job.Match.clear();
+        job.Poses.clear();
         return true;
     }
 

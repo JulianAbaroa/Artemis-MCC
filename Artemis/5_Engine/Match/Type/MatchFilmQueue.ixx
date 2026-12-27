@@ -49,6 +49,9 @@ export namespace Engine::Match::Type::FilmQueue
         std::string Message{};
         // The .gmatch, also when it is not whole.
         std::filesystem::path Match{};
+        // The .gpose, known since the film starts and whole once it is over, unless the disk failed (the log says it).
+        // Empty when the poses of the films are not recorded and in a film that was only asked to be opened.
+        std::filesystem::path Poses{};
         // How the first try went, for a film that is tried again. Empty in the first one.
         std::string FirstTry{};
     };

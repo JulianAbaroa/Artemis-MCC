@@ -41,7 +41,11 @@ export namespace Engine::Match::State
         auto SetProgress(FilmJobState state, std::string message) -> bool;
         auto SetMatch(std::filesystem::path file) -> void;
 
-        // Leaves the current film to be tried again after all the others, with its .gmatch forgotten. Only once for each film.
+        // Tells the .gpose of the current film. Does nothing without a request, nor before the film is asked to MCC: that one is of a film
+        // the user opened. Any thread.
+        auto SetPoses(std::filesystem::path file) -> void;
+
+        // Leaves the current film to be tried again after all the others, with its .gmatch and its .gpose forgotten. Only once for each film.
         // param message: How it went.
         // return: False if it is not tried again: it already was, or the request was cancelled.
         auto Retry(std::string message) -> bool;

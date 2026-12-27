@@ -53,9 +53,10 @@ namespace
         return path;
     }
 
-    // Deletes the oldest .gpose files of the folder (by name, which starts with the date) until the ones left weigh at most keepBytes, never the open one.
+    // Deletes the oldest .gpose files of the folder (by name, which starts with the date) until the ones left weigh at most keepBytes, never the
+    // kept ones, which count as the others.
     // return: The files it deleted.
-    auto DeleteOldest(const std::filesystem::path& directory, const std::filesystem::path& open, std::uint64_t keepBytes) -> std::size_t
+    auto DeleteOldest(const std::filesystem::path& directory, std::span<const std::filesystem::path> kept, std::uint64_t keepBytes) -> std::size_t
     {
         std::error_code error{};
         std::vector<std::pair<std::filesystem::path, std::uint64_t>> files{};
@@ -72,7 +73,7 @@ namespace
             if (entryError) continue;
 
             total += size;
-            if (entry.path() != open) files.emplace_back(entry.path(), size);
+            if (std::ranges::find(kept, entry.path()) == kept.end()) files.emplace_back(entry.path(), size);
         }
 
         std::ranges::sort(files);
@@ -95,6 +96,7 @@ namespace Mod::Pose::System
         std::ofstream Stream{};
         PoseWriterState State{};
         std::uint64_t Bytes{};
+        bool IsFilm{};
     };
 
     auto PoseRecorderService::Configure(PoseRecorderOptions options) -> void
@@ -114,7 +116,7 @@ namespace Mod::Pose::System
         m_KeepBytes.store(bytes);
     }
 
-    auto PoseRecorderService::Submit(const PoseFrame& frame) -> void
+    auto PoseRecorderService::Submit(const PoseFrame& frame, bool isFilm) -> void
     {
         if (!m_IsConfigured.load()) return;
 
@@ -124,7 +126,7 @@ namespace Mod::Pose::System
         m_IsInMatch = true;
         m_Match = frame.MatchId;
 
-        PoseItem item{ .Frame = PoseCodec::Quantize(frame) };
+        PoseItem item{ .Frame = PoseCodec::Quantize(frame), .IsFilm = isFilm };
         item.Bytes = EstimateBytes(item.Frame);
         const bool isQueued{ m_QueueStore.TryPush(std::move(item)) };
         if (!isQueued) ++m_Dropped;
@@ -193,6 +195,13 @@ namespace Mod::Pose::System
         {
             if (!m_File) return;
 
+            if (m_File->IsFilm)
+            {
+                this->CloseFile();
+                m_FailedMatch.reset();
+                return;
+            }
+
             this->Account(PoseCodec::Flush(m_File->Stream, m_File->State));
             m_File->Stream.flush();
             m_FailedMatch.reset();
@@ -200,7 +209,9 @@ namespace Mod::Pose::System
         }
 
         if (m_FailedMatch && *m_FailedMatch == item.Frame.MatchId) return;
-        if (!m_File && !this->OpenNewFile())
+        // The films of a session and its matches do not share a file.
+        if (m_File && m_File->IsFilm != item.IsFilm) this->CloseFile();
+        if (!m_File && !this->OpenNewFile(item.IsFilm))
         {
             m_FailedMatch = item.Frame.MatchId;
             return;
@@ -217,10 +228,10 @@ namespace Mod::Pose::System
         }
 
         // A file is cut only between blocks.
-        if (bytes > 0 && m_File->Bytes >= m_Options.MaxFileBytes) this->CloseFile();
+        if (bytes > 0 && !m_File->IsFilm && m_File->Bytes >= m_Options.MaxFileBytes) this->CloseFile();
     }
 
-    auto PoseRecorderService::OpenNewFile() -> bool
+    auto PoseRecorderService::OpenNewFile(bool isFilm) -> bool
     {
         std::error_code error{};
         std::filesystem::create_directories(m_Options.Directory, error);
@@ -235,6 +246,7 @@ namespace Mod::Pose::System
         }
 
         file->Path = *path;
+        file->IsFilm = isFilm;
         file->Stream.open(file->Path, std::ios::binary | std::ios::trunc);
         if (!file->Stream)
         {
@@ -257,15 +269,18 @@ namespace Mod::Pose::System
 
         m_TelemetryStore.RecordPoseWritten(file->Bytes);
 
-        // Cycling comes first and has its own try: a failure listing the folder must not lose the file that is open. A limit under the size of one file
-        // would delete the file the session just closed, so the limit is at least MaxFileBytes.
+        // Cycling comes first and has its own try: a failure listing the folder must not lose the file that is open. The limit is at least the size of one file.
+        if (!isFilm) std::swap(m_LastMatchFile, m_MatchFile);
+        (isFilm ? m_FilmFiles.emplace_back() : m_MatchFile) = file->Path;
         const std::uint64_t configured{ m_KeepBytes.load() };
         if (configured > 0)
         {
             const std::uint64_t keepBytes{ (std::max)(configured, m_Options.MaxFileBytes) };
             try
             {
-                const std::size_t deleted{ DeleteOldest(m_Options.Directory, file->Path, keepBytes) };
+                std::vector<std::filesystem::path> kept{ m_FilmFiles };
+                kept.insert(kept.end(), { m_MatchFile, m_LastMatchFile });
+                const std::size_t deleted{ DeleteOldest(m_Options.Directory, kept, keepBytes) };
                 if (deleted > 0) m_Log.Message("[PoseRecorderService] INFO: Deleted {} old pose files to stay under {} bytes.", deleted, keepBytes);
             }
             catch (const std::exception& exception)
@@ -276,6 +291,7 @@ namespace Mod::Pose::System
 
         m_File = file;
         m_Log.Message("[PoseRecorderService] INFO: Recording poses to {}.", file->Path.string());
+        if (isFilm && m_Options.OnFilmFile) m_Options.OnFilmFile(file->Path);
         return true;
     }
 

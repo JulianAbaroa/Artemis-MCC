@@ -428,8 +428,8 @@ namespace
         std::string jobs{};
         for (const FilmJob& job : films.Jobs)
         {
-            jobs += std::format("{}{{\"film\":\"{}\",\"state\":\"{}\",\"message\":\"{}\",\"match\":\"{}\"}}", jobs.empty() ? "" : ",",
-                JsonEscape(ToUtf8(job.Film)), ToText(job.State), JsonEscape(job.Message), JsonEscape(ToUtf8(job.Match)));
+            jobs += std::format("{}{{\"film\":\"{}\",\"state\":\"{}\",\"message\":\"{}\",\"match\":\"{}\",\"poses\":\"{}\"}}", jobs.empty() ? "" : ",",
+                JsonEscape(ToUtf8(job.Film)), ToText(job.State), JsonEscape(job.Message), JsonEscape(ToUtf8(job.Match)), JsonEscape(ToUtf8(job.Poses)));
         }
 
         const FilmJob current{ films.Jobs.empty() ? FilmJob{} : films.Jobs[films.Current] };

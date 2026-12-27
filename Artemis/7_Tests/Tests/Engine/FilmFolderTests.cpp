@@ -477,6 +477,7 @@ TEST_F(FilmQueueTests, RecordsOneFilmAfterAnother)
     for (std::size_t i = 0; i < 3; ++i)
     {
         this->Play();
+        m_Store.SetPoses(std::format("{}.gpose", i));
         EXPECT_EQ(m_SpeedStore.GetRequestedSpeed(), 8.0f);
         EXPECT_EQ(this->Job(i).State, FilmJobState::Playing);
         m_Sight.Frame = 5000;
@@ -491,9 +492,12 @@ TEST_F(FilmQueueTests, RecordsOneFilmAfterAnother)
         this->Leave();
         EXPECT_EQ(this->Job(i).State, FilmJobState::Saved);
         EXPECT_EQ(this->Job(i).Match, std::format("{}.gmatch", i));
+        EXPECT_EQ(this->Job(i).Poses, std::format("{}.gpose", i));
     }
 
     EXPECT_FALSE(m_Store.IsWorking());
+    m_Store.SetPoses("late.gpose");
+    EXPECT_EQ(this->Job(2).Poses, "2.gpose");
     EXPECT_EQ(m_SpeedStore.GetRequestedSpeed(), 2.0f);
     EXPECT_EQ(CountFiles(m_Folders.Movie), 0u);
 }
@@ -629,15 +633,40 @@ TEST_F(FilmQueueTests, AFilmIsTriedAgainOnlyOnce)
     EXPECT_FALSE(m_Store.IsWorking());
 }
 
-TEST_F(FilmQueueTests, TheSecondTryForgetsTheGmatchOfTheFirst)
+TEST_F(FilmQueueTests, TheSecondTryForgetsTheFilesOfTheFirst)
 {
     this->Ask({ "one.mov" });
+    // The poses of a film that the user opened before the one of the queue.
+    m_Store.SetPoses("other.gpose");
+    EXPECT_TRUE(this->Job(0).Poses.empty());
+
     this->Play();
+    m_Store.SetPoses("part.gpose");
+    EXPECT_EQ(this->Job(0).Poses, "part.gpose");
     this->Update(60);
     m_Store.AddSavedMatch({ .File = "part.gmatch", .IsComplete = false });
     this->Leave();
     EXPECT_EQ(this->Job(0).State, FilmJobState::Waiting);
     EXPECT_TRUE(this->Job(0).Match.empty());
+    EXPECT_TRUE(this->Job(0).Poses.empty());
+}
+
+// The first pose can come before the queue sees that the film plays.
+TEST_F(FilmQueueTests, ThePosesOfAFilmAreToldFromItsOpeningToItsLeaving)
+{
+    this->Ask({ "one.mov" });
+    this->Update();
+    ASSERT_EQ(this->Job(0).State, FilmJobState::Opening);
+    m_Store.SetPoses("opening.gpose");
+    EXPECT_EQ(this->Job(0).Poses, "opening.gpose");
+
+    this->Play();
+    EXPECT_EQ(this->Job(0).Poses, "opening.gpose");
+    m_Store.AddSavedMatch({ .File = "one.gmatch", .IsComplete = true });
+    this->Update();
+    ASSERT_EQ(this->Job(0).State, FilmJobState::Leaving);
+    m_Store.SetPoses("leaving.gpose");
+    EXPECT_EQ(this->Job(0).Poses, "leaving.gpose");
 }
 
 TEST_F(FilmQueueTests, CancelTellsTheFirstTry)
