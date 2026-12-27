@@ -5,6 +5,7 @@ module;
 module Mod.Thread.System;
 import :Match;
 
+import Blam.Layout.MatchFile.Type;
 import Mod.Match.Type;
 import std;
 
@@ -13,14 +14,13 @@ namespace
     using std::chrono::milliseconds;
     using std::chrono::steady_clock;
 
+    using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
+
     // Longest wait for a queued item, so the end of the lifecycle is seen soon.
     constexpr milliseconds k_ItemTimeout{ 50 };
 
     // Longest wait for the AI thread to end the recording in progress when the lifecycle stops.
     constexpr milliseconds k_EndTimeout{ 1000 };
-
-    // Folder of the files inside the Artemis folder of LOCALAPPDATA.
-    constexpr std::string_view k_MatchesFolderName{ "Matches" };
 }
 
 namespace Mod::Thread::System

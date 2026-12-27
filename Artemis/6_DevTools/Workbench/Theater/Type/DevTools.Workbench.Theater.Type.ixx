@@ -245,6 +245,8 @@ export namespace DevTools::Workbench::Theater::Type
         // The last frame that launch was still waiting for MCC to take it: START was pressed right after.
         std::chrono::steady_clock::time_point LastLaunchPending{};
         bool IsRunsAsked{ false };
+        // Since when the film waits for the number of the map of the match, which comes with its first ticks. Empty while it is known or no match runs.
+        std::optional<std::chrono::steady_clock::time_point> MapNumberWait{};
         // The engine start the runs were asked on (MatchCycleStore::GetEngineStarts), 0 before. The Play ends when that match is destroyed.
         std::uint64_t MatchStart{ 0 };
         // The Play launched its match with the bot the templates are taken from (DA0436): only that bot is hidden.

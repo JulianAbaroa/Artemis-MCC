@@ -1,9 +1,10 @@
 module DevTools.Viewer.Theater.System;
 import :Film;
+import :Library;
 
 import Common.Engine.Type;
-import Common.Math.System;
 import Common.Math.Type;
+import Common.Math.System;
 import Blam.Layout.MatchFile.Type;
 import Blam.Layout.MatchFile.System;
 import Blam.Layout.Pose.Type;
@@ -31,15 +32,17 @@ namespace
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunScope;
+    using DevTools::Viewer::Theater::Type::FilmMatch;
+    using DevTools::Viewer::Theater::Type::FilmProbe;
+    using DevTools::Viewer::Theater::Type::FilmRuns;
     using DevTools::Viewer::Theater::Type::TheaterFilm;
 
     namespace MatchPlayerBit = Blam::Layout::MatchFile::Type::MatchPlayerBit;
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
+    using Blam::Layout::MatchFile::Type::k_MatchExtension;
     using Blam::Layout::MatchFile::Type::k_NoSlot;
-
-    constexpr std::string_view k_MatchExtension{ ".gmatch" };
 
     // The samples of a match that are compared with the poses.
     constexpr std::size_t k_FilmProbes{ 6 };
@@ -61,9 +64,8 @@ namespace
     // return: Whether the position of the row is the root of its biped.
     auto IsOnFoot(const MatchPlayerRow& row) -> bool
     {
-        constexpr std::uint8_t k_Living{ MatchPlayerBit::k_HasBody | MatchPlayerBit::k_IsAlive };
         const bool hasPlace{ row.Position.X != 0.0f || row.Position.Y != 0.0f || row.Position.Z != 0.0f };
-        return (row.Bits & k_Living) == k_Living && row.Vehicle == k_NoHandle && hasPlace && IsFinite(row.Position);
+        return (row.Bits & MatchPlayerBit::k_Living) == MatchPlayerBit::k_Living && row.Vehicle == k_NoHandle && hasPlace && IsFinite(row.Position);
     }
 
     // return: The frame of the block nearest to the tick, null when none is within a sample of it.
@@ -84,7 +86,7 @@ namespace
     }
 
     // return: The probes a match of a file agrees with, none when one of them says that it is another match or the file has none of their ticks.
-    auto CountFilmProbes(std::span<const DevTools::Viewer::Theater::System::FilmProbe> probes, std::istream& stream, const PoseReaderState& file, std::uint32_t matchId)
+    auto CountFilmProbes(std::span<const FilmProbe> probes, std::istream& stream, const PoseReaderState& file, std::uint32_t matchId)
         -> std::optional<std::size_t>
     {
         const std::uint32_t period{ (std::max)(file.Info.SampleEveryTicks, 1u) };
@@ -136,6 +138,28 @@ namespace DevTools::Viewer::Theater::System
         if (digits.empty() || error != std::errc{} || end != digits.data() + digits.size()) return std::nullopt;
 
         return pid;
+    }
+
+    auto ListFilms(const std::filesystem::path& matchesFolder, const std::filesystem::path& posesFolder) -> std::vector<std::filesystem::path>
+    {
+        std::set<std::uint32_t> pids{};
+        for (const std::filesystem::path& poses : ListPoseFiles(posesFolder))
+        {
+            if (const std::optional<std::uint32_t> pid{ PidOfFile(poses) }) pids.insert(*pid);
+        }
+
+        std::vector<std::filesystem::path> films{};
+        std::error_code error{};
+        for (std::filesystem::directory_iterator it{ matchesFolder, error }, end{}; !error && it != end; it.increment(error))
+        {
+            std::error_code fileError{};
+            const std::optional<std::uint32_t> pid{ PidOfFile(it->path()) };
+            if (it->is_regular_file(fileError) && IsMatchFile(it->path()) && pid && pids.contains(*pid)) films.push_back(it->path());
+        }
+
+        // The names start with the date and the time.
+        std::ranges::sort(films, std::ranges::greater{});
+        return films;
     }
 
     auto MakeFilmProbes(const MatchRecording& recording, std::size_t count) -> std::vector<FilmProbe>
@@ -215,7 +239,31 @@ namespace DevTools::Viewer::Theater::System
         // A process number is used again by another game, whose match with that number is not this film.
         for (std::size_t file{ 0 }; file < files.size(); ++file)
         {
-            if (files[file].Info.Pid != best->Pid || !found[file].contains(best->MatchId)) files[file] = PoseReaderState{};
+            if (files[file].Info.Pid != best->Pid) files[file] = PoseReaderState{};
+        }
+
+        // The end of a match can be in the next file of its process, with no probe in it: its ticks are not in the files that have one, as the ones of another game are.
+        const auto isOfMatch = [&best](const PoseBlockInfo& block) -> bool { return block.MatchId == best->MatchId; };
+        const std::vector<PoseReaderState> known{ files.begin(), files.end() };
+        for (std::size_t file{ 0 }; file < files.size(); ++file)
+        {
+            if (!files[file].IsOpen || found[file].contains(best->MatchId)) continue;
+
+            const auto isKnown = [&](const PoseBlockInfo& block) -> bool
+            {
+                for (std::size_t other{ 0 }; other < known.size(); ++other)
+                {
+                    if (!known[other].IsOpen || !found[other].contains(best->MatchId)) continue;
+                    if (std::ranges::any_of(known[other].Blocks, [&](const PoseBlockInfo& kept) {
+                        return isOfMatch(kept) && kept.FirstTick <= block.LastTick && block.FirstTick <= kept.LastTick; })) return true;
+                }
+                return false;
+            };
+            const bool hasMatch{ std::ranges::any_of(files[file].Blocks, isOfMatch) };
+            if (!hasMatch || std::ranges::any_of(files[file].Blocks, [&](const PoseBlockInfo& block) { return isOfMatch(block) && isKnown(block); }))
+            {
+                files[file] = PoseReaderState{};
+            }
         }
 
         return best;

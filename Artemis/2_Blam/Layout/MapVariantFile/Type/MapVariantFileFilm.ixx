@@ -83,6 +83,23 @@ export namespace Blam::Layout::MapVariantFile::Type::Film
         std::vector<std::byte> Block{};
     };
 
+    // return: The name of a map variant, empty when the block is too small.
+    // param block: The map variant, as a film or a recorded configuration holds it.
+    auto ReadVariantName(std::span<const std::byte> block) -> std::u16string
+    {
+        std::u16string name{};
+        if (block.size() < k_MapVariantSize) return name;
+
+        for (std::size_t index{ 0 }; index < k_VariantNameLength; ++index)
+        {
+            const auto unit{ ReadLittleEndian<char16_t>(block, k_MapVariantName + index * sizeof(char16_t)) };
+            if (unit == u'\0') break;
+            name.push_back(unit);
+        }
+
+        return name;
+    }
+
     // param bytes: The film, or its first k_FilmHeadBytes.
     // return: The map variant, or why there is none: not a film, a header chunk cut short, a match played on the map without a Forge variant, or
     // bytes that are not the ones of a map variant (version, labels, palette index, label or position of a placement).
@@ -108,17 +125,10 @@ export namespace Blam::Layout::MapVariantFile::Type::Film
 
         if (std::string problem{ FindPlacementProblem(block, fields->Quotas, labels->size()) }; !problem.empty()) return std::unexpected(std::move(problem));
 
-        FilmMapVariant film{ .Block = std::vector<std::byte>(block.begin(), block.end()) };
+        FilmMapVariant film{ .Name = ReadVariantName(block), .Block = std::vector<std::byte>(block.begin(), block.end()) };
 
         // The simulation handles of a match, which a film leaves at 0 and a recorded configuration at -1 (none).
         std::ranges::fill(std::span{ film.Block }.subspan(k_MapVariantHandlesOffset), std::byte{ 0xFF });
-
-        for (std::size_t index{ 0 }; index < k_VariantNameLength; ++index)
-        {
-            const auto unit{ ReadLittleEndian<char16_t>(block, k_MapVariantName + index * sizeof(char16_t)) };
-            if (unit == u'\0') break;
-            film.Name.push_back(unit);
-        }
 
         return film;
     }

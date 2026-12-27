@@ -42,7 +42,7 @@ export namespace DevTools::Viewer::Recap::System
         auto RequestLoad(std::filesystem::path path) -> bool;
 
         // Loads the match of the film the theater plays, once for each load of the theater and each match the game starts.
-        // param film: None without a film in the theater.
+        // param film: None without a film in the theater: the match read for the last one is taken away, for its tick would be the one of the game.
         auto FollowTheater(const std::optional<TheaterFilmTick>& film) -> void;
 
     private:
@@ -52,6 +52,8 @@ export namespace DevTools::Viewer::Recap::System
 
         // The load of the theater and the engine starts the match of its film was asked for.
         std::optional<std::pair<std::uint64_t, std::uint64_t>> m_Followed{};
+        // The match read for the film of the theater, empty when it was there already.
+        std::filesystem::path m_FollowedFile{};
 
         // Last, so it ends before what it uses.
         std::jthread m_Reader{};

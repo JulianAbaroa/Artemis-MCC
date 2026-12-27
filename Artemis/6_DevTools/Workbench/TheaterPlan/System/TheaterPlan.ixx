@@ -1,6 +1,7 @@
 export module DevTools.Workbench.TheaterPlan.System;
 
 import Engine.Base.Puppet.Type;
+import Engine.Match.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import std;
@@ -45,6 +46,10 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // configuration has that name, else the one saved for it (none when the saved one is k_RunningMatchConfig).
     // param runsMapVariant: The map of the runs to play (ChooseRunsMap), empty for runs recorded without the name.
     auto ChooseMapConfig(std::string_view saved, std::string_view runsMapVariant, std::span<const std::string> configs) -> std::string;
+
+    // return: The recorded configuration a film is played on: of those with its map variant the one with the fewest objects, which was made without what the film
+    // moves. Empty when none has it.
+    auto ChooseFilmConfig(std::string_view mapVariant, std::span<const Engine::Match::Type::ConfigMap> maps) -> std::string;
 
     // return: The words of a step for the panel.
     auto DescribeTheaterStep(Theater::Type::TheaterStep step) -> std::string_view;

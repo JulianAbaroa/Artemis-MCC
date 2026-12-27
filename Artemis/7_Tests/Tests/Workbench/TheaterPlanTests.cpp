@@ -2,6 +2,7 @@
 
 import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
+import Engine.Match.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import DevTools.Workbench.TheaterPlan.System;
@@ -12,6 +13,7 @@ import std;
 namespace
 {
     using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Match::Type::ConfigMap;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
@@ -27,6 +29,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
     using DevTools::Workbench::TheaterPlan::System::CanEndRound;
+    using DevTools::Workbench::TheaterPlan::System::ChooseFilmConfig;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
     using DevTools::Workbench::TheaterPlan::System::DecideMapChange;
@@ -324,6 +327,18 @@ TEST(TheaterPlanTests, TheMapIsTheConfigurationNamedAsTheMapOfTheRunsElseTheSave
     EXPECT_EQ(ChooseMapConfig("Map B4", "Map M.1", configs), "Map B4");
     EXPECT_EQ(ChooseMapConfig(k_RunningMatchConfig, "", configs), "");
     EXPECT_EQ(ChooseMapConfig("", "", configs), "");
+}
+
+TEST(TheaterPlanTests, AFilmIsPlayedOnTheConfigurationOfItsMapWithTheFewestObjects)
+{
+    const std::vector<ConfigMap> maps{ ConfigMap{ .Config = "Map B4", .MapVariant = "Map B4", .Placements = 10 },
+        ConfigMap{ .Config = "Sky full", .MapVariant = "Desert Bus: Sky Roads", .Placements = 599 },
+        ConfigMap{ .Config = "Sky", .MapVariant = "Desert Bus: Sky Roads", .Placements = 448 }, ConfigMap{ .Config = "Unnamed", .Placements = 1 } };
+
+    EXPECT_EQ(ChooseFilmConfig("Desert Bus: Sky Roads", maps), "Sky");
+    EXPECT_EQ(ChooseFilmConfig("Desert Bus: Neon Tower", maps), "");
+    EXPECT_EQ(ChooseFilmConfig("", maps), "");
+    EXPECT_EQ(ChooseFilmConfig("Desert Bus: Sky Roads", {}), "");
 }
 
 

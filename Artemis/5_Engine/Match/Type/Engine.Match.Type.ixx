@@ -74,6 +74,15 @@ export namespace Engine::Match::Type
         std::uint32_t Removed{ 0 };
     };
 
+    // The map a recorded configuration holds (BOT3 A2).
+    struct ConfigMap
+    {
+        std::string Config{};
+        // Name of its map variant, which is the one of the film for a configuration made from a film.
+        std::string MapVariant{};
+        std::uint32_t Placements{ 0 };
+    };
+
     // Request to decode a .mvar, with the bytes of the file read by the one that asks (the MCC thread never reads a disk).
     struct MapVariantDecodeRequest
     {

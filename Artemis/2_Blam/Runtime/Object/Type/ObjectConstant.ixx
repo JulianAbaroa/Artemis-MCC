@@ -9,11 +9,10 @@ export namespace Blam::Runtime::Object::Type::Constant
     constexpr std::uint8_t k_DamageSectionStride{ 0x18 };
 
     // Bits of the Forge flags of a placement (Mvar +0x46). Symmetry takes two bits from k_SymmetryShift.
-    // note: The physics bits are in Blam.Layout.Object.Type (k_FixedBit, k_PhasedBit).
+    // note: The physics bits are in Blam.Layout.Object.Type (k_FixedBit, k_PhasedBit), with k_GameSpecificBit.
     constexpr std::uint8_t k_NotPlacedAtStartBit{ 0x02 };
     constexpr std::uint8_t k_SymmetryShift{ 2 };
     constexpr std::uint8_t k_SymmetryMask{ 0x03 };
-    constexpr std::uint8_t k_GameSpecificBit{ 0x20 };
 
     // Bit of the second object flags word (obje 0xDC) set while the object is inside a phantom volume that pushes it (DA0261).
     constexpr std::uint32_t k_InPhantomBit{ 0x00010000 };

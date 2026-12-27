@@ -29,6 +29,10 @@ export namespace Blam::Layout::MatchFile::Type
     // Game ticks between two samples (10 Hz).
     inline constexpr std::uint32_t k_MatchSampleEveryTicks{ 6 };
 
+    // The folder of the matches inside the Artemis folder of LOCALAPPDATA, and the extension of the file of one.
+    inline constexpr std::string_view k_MatchesFolderName{ "Matches" };
+    inline constexpr std::string_view k_MatchExtension{ ".gmatch" };
+
     // Slot that is nobody, and a u16 without data.
     inline constexpr std::uint8_t k_NoSlot{ 255 };
     inline constexpr std::uint16_t k_NoValue{ 65535 };
@@ -70,6 +74,8 @@ export namespace Blam::Layout::MatchFile::Type
         inline constexpr std::uint8_t k_HasBody{ 1 };
         inline constexpr std::uint8_t k_IsAlive{ 2 };
         inline constexpr std::uint8_t k_IsCrouching{ 4 };
+        // Both of a player that is in the map.
+        inline constexpr std::uint8_t k_Living{ k_HasBody | k_IsAlive };
     }
 
     // Start of a sample, followed by PlayerCount MatchPlayerRow and FlagCount MatchFlagRow.

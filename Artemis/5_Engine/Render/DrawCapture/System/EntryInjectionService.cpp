@@ -63,6 +63,8 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
     using Engine::Render::DrawCapture::Type::GhostObject;
+    using Engine::Render::DrawCapture::Type::LooseObject;
+    using Engine::Render::DrawCapture::Type::ReadMemoryFunction;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::GhostPoseOptions;
     using Engine::Render::DrawCapture::Type::PoseKind;
@@ -177,7 +179,10 @@ namespace
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::k_GhostCullRadius;
     using Engine::Render::DrawCapture::Type::k_ReuseMaxMove;
+    using Engine::Render::DrawCapture::Type::k_LooseLookFrames;
+    using Engine::Render::DrawCapture::Type::k_LooseDatumFile;
     using Engine::Render::DrawCapture::Type::k_MaxEntryTemplates;
+    using Engine::Render::DrawCapture::Type::k_MaxSavedDatums;
     using Engine::Render::DrawCapture::Type::k_MaxListedModels;
     using Engine::Render::DrawCapture::Type::k_LoggedPrologueBytes;
     using Engine::Render::DrawCapture::Type::k_MaxEntryCandidates;
@@ -1066,6 +1071,8 @@ namespace Engine::Render::DrawCapture::System
 
         this->CountGhosts();
         this->CaptureTemplates(module, candidates);
+        this->CaptureLooseTemplates();
+        this->WriteSavedDatums();
 
         m_Status.Templates = static_cast<std::uint32_t>(m_Templates.size());
         m_Status.TheaterGhosts = m_TheaterCounts.Ghosts;
@@ -1176,6 +1183,9 @@ namespace Engine::Render::DrawCapture::System
     {
         m_TheaterModels.clear();
         m_Templates.clear();
+        m_LooseObjects.clear();
+        m_BlockedLoose.clear();
+        m_LooseLookFrame.reset();
         m_GhostFrame = std::make_shared<const GhostFrame>();
         m_SourceGhostFrame = m_GhostFrame;
         m_TheaterFrame = m_GhostFrame;
@@ -1233,23 +1243,29 @@ namespace Engine::Render::DrawCapture::System
         const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
         if (storage.empty()) return;
 
-        const std::filesystem::path file{ std::filesystem::path(storage) / k_SavedDatumFile };
-        std::error_code error{};
-        if (!std::filesystem::exists(file, error)) return;
-
-        const std::uintmax_t size{ std::filesystem::file_size(file, error) };
-        std::vector<std::uint8_t> bytes(error ? 0 : static_cast<std::size_t>(size));
-        std::ifstream stream{ file, std::ios::binary };
-        if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
-        const std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::DecodeSavedDatums(bytes) };
-        if (!saved)
+        const auto read = [this, &storage](std::string_view name) -> std::vector<SavedDatum>
         {
-            m_Log.Message("[EntryInjectionService] WARNING: The saved datums {} do not read (another version or cut), they are not used.", file.string());
-            return;
-        }
+            const std::filesystem::path file{ std::filesystem::path(storage) / name };
+            std::error_code error{};
+            if (!std::filesystem::exists(file, error)) return {};
 
-        for (const SavedDatum& datum : *saved) m_SavedDatums.insert_or_assign(datum.ModeTag, datum);
-        m_Log.Message("[EntryInjectionService] INFO: {} saved datums read from {}.", m_SavedDatums.size(), file.string());
+            const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+            std::vector<std::uint8_t> bytes(error ? 0 : static_cast<std::size_t>(size));
+            std::ifstream stream{ file, std::ios::binary };
+            if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
+            std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::DecodeSavedDatums(bytes) };
+            if (!saved)
+            {
+                m_Log.Message("[EntryInjectionService] WARNING: The saved datums {} do not read (another version or cut), they are not used.", file.string());
+                return {};
+            }
+
+            m_Log.Message("[EntryInjectionService] INFO: {} saved datums read from {}.", saved->size(), file.string());
+            return std::move(*saved);
+        };
+
+        for (SavedDatum& datum : read(k_SavedDatumFile)) m_SavedDatums.insert_or_assign(datum.ModeTag, std::move(datum));
+        for (SavedDatum& datum : read(k_LooseDatumFile)) m_LooseDatums.insert_or_assign(DefinitionOfDatum(datum.Datum), std::move(datum));
     }
 
     auto EntryInjectionService::SaveDatum(const EntryTemplate& entryTemplate) -> void
@@ -1257,66 +1273,135 @@ namespace Engine::Render::DrawCapture::System
         if (entryTemplate.Datum.empty()) return;
         if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
 
-        const auto model{ std::ranges::find_if(m_TheaterModels, [&entryTemplate](const auto& resolved) {
-            return resolved.second.Mode.Status == ModeStatus::Ok && EntryModelOf(resolved.second.ModeTag) == entryTemplate.Model; }) };
+        const auto isOfTemplate = [&entryTemplate](const auto& resolved) -> bool
+        {
+            return resolved.second.Mode.Status == ModeStatus::Ok && EntryModelOf(resolved.second.ModeTag) == entryTemplate.Model;
+        };
+        const auto model{ std::ranges::find_if(m_TheaterModels, isOfTemplate) };
         if (model == m_TheaterModels.end()) return;
         // note: The one of an object is never read back (FindDatum), and there are too many models for the file.
         if (m_ActorFrame && std::ranges::find(m_ActorFrame->Props, model->first, &PropPlacement::Definition) != m_ActorFrame->Props.end()) return;
 
         const TheaterModel& resolved{ model->second };
-        if (m_SavedDatums.size() >= k_MaxEntryTemplates && !m_SavedDatums.contains(resolved.ModeTag))
+        const bool isLoose{ std::ranges::any_of(m_TheaterModels, [&isOfTemplate](const auto& other) { return other.second.IsLoose && isOfTemplate(other); }) };
+        std::unordered_map<std::uint32_t, SavedDatum>& datums{ isLoose ? m_LooseDatums : m_SavedDatums };
+        const std::uint32_t key{ isLoose ? DefinitionOfDatum(entryTemplate.Datum) : resolved.ModeTag };
+        if (datums.size() >= (isLoose ? k_MaxEntryTemplates : k_MaxSavedDatums) && !datums.contains(key))
         {
             // note: A file with more is not read, and all of it would be lost. One that nothing of this match asks for leaves its place.
-            const auto unused{ std::ranges::find_if(m_SavedDatums, [this](const auto& kept) {
-                return std::ranges::none_of(m_TheaterModels, [&kept](const auto& other) { return other.second.ModeTag == kept.first; }); }) };
-            if (unused == m_SavedDatums.end())
+            const auto unused{ std::ranges::find_if(datums, [this](const auto& kept) {
+                return std::ranges::none_of(m_TheaterModels, [&kept](const auto& other) { return other.second.ModeTag == kept.second.ModeTag; }); }) };
+            if (unused == datums.end())
             {
-                m_Log.Message("[EntryInjectionService] WARNING: There are {} saved datums, the one of mode {:08X} is not added.", m_SavedDatums.size(), resolved.ModeTag);
+                m_Log.Message("[EntryInjectionService] WARNING: There are {} saved datums, the one of mode {:08X} is not added.", datums.size(), resolved.ModeTag);
                 return;
             }
 
-            m_SavedDatums.erase(unused);
+            datums.erase(unused);
         }
 
-        m_SavedDatums.insert_or_assign(resolved.ModeTag, SavedDatum{ .ModeTag = resolved.ModeTag, .NodeCount = resolved.Mode.NodeCount,
-            .MeshCount = resolved.Mode.MeshCount, .Header = entryTemplate.DatumHeader, .Datum = entryTemplate.Datum });
+        datums.insert_or_assign(key, SavedDatum{ .ModeTag = resolved.ModeTag, .NodeCount = resolved.Mode.NodeCount, .MeshCount = resolved.Mode.MeshCount,
+            .Header = entryTemplate.DatumHeader, .Datum = entryTemplate.Datum });
+        (isLoose ? m_IsLooseChanged : m_IsSavedChanged) = true;
+    }
 
+    auto EntryInjectionService::WriteSavedDatums() -> void
+    {
+        // note: One that cannot be written waits for the next change, not for the next frame.
+        if (std::exchange(m_IsSavedChanged, false)) this->WriteDatumFile(k_SavedDatumFile, m_SavedDatums);
+        if (std::exchange(m_IsLooseChanged, false)) this->WriteDatumFile(k_LooseDatumFile, m_LooseDatums);
+    }
+
+    auto EntryInjectionService::WriteDatumFile(std::string_view name, const std::unordered_map<std::uint32_t, SavedDatum>& datums) -> bool
+    {
         const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
         if (storage.empty())
         {
-            m_Log.Message("[EntryInjectionService] ERROR: There is no Artemis folder in LOCALAPPDATA, the datum of mode {:08X} is not saved.", resolved.ModeTag);
-            return;
+            m_Log.Message("[EntryInjectionService] ERROR: There is no Artemis folder in LOCALAPPDATA, the datums of {} are not saved.", name);
+            return false;
         }
 
         std::vector<SavedDatum> saved{};
-        for (const auto& kept : m_SavedDatums) saved.push_back(kept.second);
+        for (const auto& kept : datums) saved.push_back(kept.second);
         const std::vector<std::uint8_t> bytes{ EntryInjectionService::EncodeSavedDatums(saved) };
 
-        const std::filesystem::path file{ std::filesystem::path(storage) / k_SavedDatumFile };
+        const std::filesystem::path file{ std::filesystem::path(storage) / name };
+        const std::filesystem::path part{ std::filesystem::path(storage) / std::format("{}.part", name) };
         std::error_code error{};
         std::filesystem::create_directories(file.parent_path(), error);
-        std::ofstream stream{ file, std::ios::binary | std::ios::trunc };
-        if (!error && stream && stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
-        {
-            m_Log.Message("[EntryInjectionService] INFO: Datum of mode {:08X} saved ({} bytes), {} datums in {}.", resolved.ModeTag, entryTemplate.Datum.size(),
-                saved.size(), file.string());
-        }
-        else
+        std::ofstream stream{ part, std::ios::binary | std::ios::trunc };
+        bool isWritten{ !error && stream && stream.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())) };
+        stream.close();
+        isWritten = isWritten && !stream.fail();
+        if (isWritten) std::filesystem::rename(part, file, error);
+        if (!isWritten || error)
         {
             m_Log.Message("[EntryInjectionService] ERROR: The saved datums file {} could not be written.", file.string());
+            return false;
+        }
+
+        m_Log.Message("[EntryInjectionService] INFO: {} datums saved in {} ({} bytes).", saved.size(), file.string(), bytes.size());
+        return true;
+    }
+
+    auto EntryInjectionService::BlockLoose(const GhostObject& object) -> void
+    {
+        const std::uint32_t definition{ object.DefinitionTag };
+        m_BlockedLoose.insert(definition);
+        m_Log.Message("[EntryInjectionService] WARNING: The objects of definition {:08X} are not drawn again in this match.", definition);
+        // note: The players may be drawn well with the datums of the biped of a body.
+        if (object.IsBiped) return;
+
+        if (m_LooseDatums.erase(definition) > 0) m_IsLooseChanged = true;
+
+        const auto model{ m_TheaterModels.find(definition) };
+        if (model != m_TheaterModels.end())
+        {
+            const auto saved{ m_SavedDatums.find(model->second.ModeTag) };
+            if (saved != m_SavedDatums.end() && DefinitionOfDatum(saved->second.Datum) == definition)
+            {
+                m_SavedDatums.erase(saved);
+                m_IsSavedChanged = true;
+            }
+
+            // The template goes too, with every model that points at it, or a player with an object of the model would fault as well.
+            if (const EntryTemplate* bad{ model->second.Template })
+            {
+                for (auto& resolved : m_TheaterModels)
+                {
+                    if (resolved.second.Template != bad) continue;
+
+                    resolved.second.Template = nullptr;
+                    resolved.second.State = TheaterModelState::NoTemplate;
+                }
+                std::erase_if(m_Templates, [bad](const std::unique_ptr<EntryTemplate>& kept) { return kept.get() == bad; });
+            }
         }
     }
 
-    auto EntryInjectionService::FindDatum(std::uint32_t definition, std::uint32_t look, bool isProp, std::shared_ptr<const GhostLook>& held) const -> DatumSource
+    auto EntryInjectionService::IsBlocked(const GhostObject& object) const -> bool
     {
-        const auto model{ m_TheaterModels.find(definition) };
-        if (model == m_TheaterModels.end()) return DatumSource{};
+        return (object.IsLoose || !object.IsBiped) && m_BlockedLoose.contains(object.DefinitionTag);
+    }
 
-        const bool hasLook{ look != k_NoLook };
-        if (hasLook) held = m_LookStore.Find(look);
+    auto EntryInjectionService::FindDatum(const GhostObject& object, std::shared_ptr<const GhostLook>& held) const -> DatumSource
+    {
+        const auto model{ m_TheaterModels.find(object.DefinitionTag) };
+        if (model == m_TheaterModels.end() || this->IsBlocked(object)) return DatumSource{};
 
+        const bool hasLook{ object.Look != k_NoLook };
+        if (hasLook) held = m_LookStore.Find(object.Look);
+
+        // note: The tag of a mode is another model in another map, so a loose object only takes a datum of its own definition.
         const auto saved{ m_SavedDatums.find(model->second.ModeTag) };
-        return ChooseDatum(model->second, hasLook, held.get(), !isProp && saved != m_SavedDatums.end() ? &saved->second : nullptr);
+        const auto loose{ m_LooseDatums.find(object.DefinitionTag) };
+        const SavedDatum* ofMode{ saved != m_SavedDatums.end() ? &saved->second : nullptr };
+        const SavedDatum* ofDefinition{ loose != m_LooseDatums.end() ? &loose->second : nullptr };
+        if (object.IsLoose && ofMode != nullptr && DefinitionOfDatum(ofMode->Datum) != object.DefinitionTag) ofMode = nullptr;
+
+        const SavedDatum* first{ object.IsLoose ? ofDefinition : ofMode };
+        const SavedDatum* second{ object.IsLoose ? ofMode : ofDefinition };
+        return ChooseDatum(model->second, hasLook, held.get(), object.Prop != 0 ? nullptr : first != nullptr && IsDatumOfModel(*first, model->second) ? first : second);
     }
 
     auto EntryInjectionService::LoadLooks() -> void
@@ -1463,6 +1548,19 @@ namespace Engine::Render::DrawCapture::System
             return datum;
         }
 
+        // The game thread can take the object away, or move it, during the copy: then the header is another one and the copy is not whole.
+        ObjectHeader after{};
+        const auto isSameField = [&header, &after](std::size_t offset, std::size_t bytes) -> bool
+        {
+            return std::memcmp(header.Bytes.data() + offset, after.Bytes.data() + offset, bytes) == 0;
+        };
+        if (!m_Sources.Read(data + static_cast<std::uintptr_t>(handle & 0xFFFF) * ObjectConstant::k_EntrySize, after.Bytes.data(), after.Bytes.size()) ||
+            !isSameField(k_EntrySaltOffset, sizeof(salt)) || !isSameField(k_EntryDatumSizeOffset, sizeof(size)) || !isSameField(k_EntryAddressOffset, sizeof(address)))
+        {
+            datum.clear();
+            return datum;
+        }
+
         // The handles of other objects belong to this match: the copy is kept on disk and used in other matches, so they are cleared (every live datum is
         // below the first unused index of the table).
         std::int32_t used{ 0 };
@@ -1543,7 +1641,7 @@ namespace Engine::Render::DrawCapture::System
         // The datum is a copy of the datum of the object the template of this model was taken from (every field the engine expects is valid), with the nodes of
         // the ghost, its sphere moved with it and no parent, child, sibling or player.
         std::shared_ptr<const GhostLook> look{};
-        const DatumSource found{ this->FindDatum(ghost.DefinitionTag, ghost.Look, ghost.Prop != 0, look) };
+        const DatumSource found{ this->FindDatum(ghost, look) };
         if (found.IsLookMissing && m_MissingLooks.insert(ghost.Look).second)
         {
             m_Log.Message("[EntryInjectionService] WARNING: Look {} is gone or is of another model than definition {:08X}, the datum of the model is used.", ghost.Look,
@@ -1591,9 +1689,9 @@ namespace Engine::Render::DrawCapture::System
         }
 
         write(ObjeOffset::k_BoundingCenter, ghost.Nodes.front().Translation);
-        if (ghost.Prop != 0)
+        if (EntryInjectionService::IsDrawnAlone(ghost))
         {
-            // note: The middle of a prop can be far from its first node, and the engine hides what its sphere leaves out of the view.
+            // note: The middle of an object can be far from its first node, and the engine hides what its sphere leaves out of the view.
             BoneMatrix node{};
             std::array<float, 3> center{};
             std::memcpy(&node, source.data() + *nodeOffset, sizeof(node));
@@ -1659,7 +1757,7 @@ namespace Engine::Render::DrawCapture::System
         const std::optional<GameCamera> camera{ m_GameCamera.Read() };
 
         // Every object of every ghost gets a slot of its own in this frame. A far ghost (its biped, or its first object) is prepared in one frame of every two,
-        // and its objects are told apart by the bits of m_SlotHalfRate (GL2).
+        // and its objects are told apart by the bits of m_SlotHalfRate (GL2). The loose objects of a film are all over the map, so none is halved by the place of another.
         const bool isHalving{ m_Store.IsHalvingFarGhosts() };
         const float halfRateDistance{ m_Store.GetHalfRateDistance() };
         std::vector<const GhostObject*> objects{};
@@ -1669,7 +1767,7 @@ namespace Engine::Render::DrawCapture::System
         {
             const GhostPose& ghost{ m_GhostFrame->Ghosts[ghostIndex] };
             std::uint8_t halfRate{ 0 };
-            if (camera && !ghost.Objects.empty())
+            if (camera && !ghost.Objects.empty() && !ghost.Objects.front().IsLoose)
             {
                 const auto biped{ std::ranges::find_if(ghost.Objects, &GhostObject::IsBiped) };
                 const GhostObject& lead{ biped != ghost.Objects.end() ? *biped : ghost.Objects.front() };
@@ -1833,6 +1931,7 @@ namespace Engine::Render::DrawCapture::System
         const auto prepareSlot = [&](std::uint32_t slot) -> bool
         {
             std::uint8_t* entry{ m_FakeEntries.data() + static_cast<std::size_t>(slot) * k_RenderEntryStride };
+            if (this->IsBlocked(*objects[slot])) return true;
 
             // An object whose block of render state is not taken yet adds an entry to the object messaging queue, which has no check of its count: past the
             // budget it waits for a next frame (the queue is emptied by the game thread).
@@ -1895,10 +1994,15 @@ namespace Engine::Render::DrawCapture::System
                 return true;
             }
 
-            m_IsFakeObjectFaulted = true;
+            m_IsFakeObjectFaulted = !objects[slot]->IsLoose;
             m_Log.Message("[EntryInjectionService] ERROR: fake object {} (definition {:X}): the engine faulted, code {:X} at rva {:X} reading {:X}, datum {:X}.",
                 slot, objects[slot]->DefinitionTag, fault[0], fault[1] - module, fault[2], reinterpret_cast<std::uintptr_t>(m_FakeDatums[slot].data()));
-            return false;
+            if (m_IsFakeObjectFaulted) return false;
+
+            // note: A film has models no training had, so one of them does not stop the players.
+            WriteValue<std::int32_t>(module + k_PaletteOffsetRva, paletteOffset);
+            this->BlockLoose(*objects[slot]);
+            return true;
         };
 
         for (const std::uint32_t slot : slots)
@@ -2029,9 +2133,14 @@ namespace Engine::Render::DrawCapture::System
         return pool.subspan(renderState - first, k_Bytes);
     }
 
-    auto EntryInjectionService::WriteMaterialObject(std::span<std::uint8_t> renderState, std::uint32_t slot, bool isProp) -> void
+    auto EntryInjectionService::IsDrawnAlone(const GhostObject& object) -> bool
     {
-        const std::uint32_t handle{ isProp ? k_NoHandle : k_FakeObjectSalt << 16 | (k_FakeObjectIndex + slot) };
+        return object.Prop != 0 || object.IsLoose;
+    }
+
+    auto EntryInjectionService::WriteMaterialObject(std::span<std::uint8_t> renderState, std::uint32_t slot, bool isAlone) -> void
+    {
+        const std::uint32_t handle{ isAlone ? k_NoHandle : k_FakeObjectSalt << 16 | (k_FakeObjectIndex + slot) };
         std::memcpy(renderState.data() + k_RenderStateMaterialObjectOffset, &handle, sizeof(handle));
     }
 
@@ -2201,12 +2310,12 @@ namespace Engine::Render::DrawCapture::System
             std::uintptr_t renderState{ 0 };
             std::memcpy(&renderState, entry + k_EntryRenderStateOffset, sizeof(renderState));
 
-            // AN.3e: a prop whose block is not one of ours is not drawn: its materials would look it up in the table of the game.
+            // AN.3e: an object drawn alone whose block is not one of ours is not drawn: its materials would look it up in the table of the game.
             const GhostObject& object{ *m_FakeObjects[slot] };
-            const bool isProp{ object.Prop != 0 };
+            const bool isAlone{ EntryInjectionService::IsDrawnAlone(object) };
             const std::span<std::uint8_t> block{ EntryInjectionService::BoundRenderState(m_FakePool, renderState) };
-            if (isProp && block.empty()) return false;
-            if (isProp) EntryInjectionService::WriteMaterialObject(block, static_cast<std::uint32_t>(slot), true);
+            if (isAlone && block.empty()) return false;
+            if (isAlone) EntryInjectionService::WriteMaterialObject(block, static_cast<std::uint32_t>(slot), true);
 
             // The shared ghosts: the palettes of the object go back into the slot of the frame, and the entry points at them there (one built on the GPU is built here first).
             this->EnsureSkinnedPalette(static_cast<std::uint32_t>(slot));
@@ -2234,13 +2343,13 @@ namespace Engine::Render::DrawCapture::System
             if (isGrouped) m_GhostInstancing.Begin(mode, m_FakeTags[slot], members, level, &m_GhostLod);
             renderModel(entry, &options, 0, flags, static_cast<std::int32_t>(pass), k_ModelRenderExtra);
             // note: The block is as the engine left it for all that is not this draw, also when its slot goes to an actor.
-            if (isProp) EntryInjectionService::WriteMaterialObject(block, static_cast<std::uint32_t>(slot), false);
+            if (isAlone) EntryInjectionService::WriteMaterialObject(block, static_cast<std::uint32_t>(slot), false);
             const bool isWorking{ isGrouped && m_GhostInstancing.End() };
             if (isScoped) m_GhostLod.End();
 
             ++m_Status.ModelCalls;
             ++drawn;
-            if (isProp)
+            if (object.Prop != 0)
             {
                 PropTally& tally{ m_PropTallies[object.DefinitionTag] };
                 if (tally.Frames == 0 || tally.LastFrame != m_Frame) ++tally.Frames;
@@ -2313,17 +2422,17 @@ namespace Engine::Render::DrawCapture::System
         {
             if (isEligible[slot] == 0) continue;
 
-            // note: Every listed object has a palette here, SettleFrame moves the ones the engine built without. A prop is said to have none, which draws it alone:
+            // note: Every listed object has a palette here, SettleFrame moves the ones the engine built without. An object drawn alone is said to have none:
             // the groups draw many objects with the materials of the first one.
-            const bool isProp{ slot < m_FakeObjects.size() && m_FakeObjects[slot]->Prop != 0 };
-            GhostPlanSlot entry{ .Slot = static_cast<std::uint32_t>(slot), .HasPalette = !isProp };
-            // A prop can be larger than the sphere of a biped, so only the engine leaves it out.
-            if (!isProp && viewCamera && !EntryInjectionService::IsInView(*viewCamera, m_FakeRoots[slot], k_GhostCullRadius)) ++notSeen;
+            const bool isAlone{ slot < m_FakeObjects.size() && EntryInjectionService::IsDrawnAlone(*m_FakeObjects[slot]) };
+            GhostPlanSlot entry{ .Slot = static_cast<std::uint32_t>(slot), .HasPalette = !isAlone };
+            // It can be larger than the sphere of a biped, so only the engine leaves it out.
+            if (!isAlone && viewCamera && !EntryInjectionService::IsInView(*viewCamera, m_FakeRoots[slot], k_GhostCullRadius)) ++notSeen;
             else entry.IsVisible = true;
 
             // The own LOD: the level of an object from its effective distance (like the far parts).
             std::uint8_t level{ 0 };
-            if (lodCamera && !isProp)
+            if (lodCamera && !isAlone)
             {
                 const Vec3& root{ m_FakeRoots[slot] };
                 const float distance{ EntryInjectionService::DistanceToCamera({ root.X, root.Y, root.Z }, *lodCamera) };
@@ -2679,21 +2788,116 @@ namespace Engine::Render::DrawCapture::System
             m_Log.Message("[EntryInjectionService] INFO: Template of model {} taken from entry {}: a datum of {} bytes.", candidate.Model, candidate.Index,
                 entryTemplate->Datum.size());
 
-            const EntryTemplate& kept{ *m_Templates.emplace_back(std::move(entryTemplate)) };
             needed.erase(wanted);
-
-            for (auto& resolved : m_TheaterModels)
-            {
-                TheaterModel& model{ resolved.second };
-                if (model.State != TheaterModelState::NoTemplate || EntryModelOf(model.ModeTag) != kept.Model) continue;
-
-                model.Template = &kept;
-                model.State = TheaterModelState::Ready;
-            }
-
-            this->SaveDatum(kept);
+            this->AddTemplate(std::move(entryTemplate));
 
             if (needed.empty()) return;
+        }
+    }
+
+    auto EntryInjectionService::AddTemplate(std::unique_ptr<EntryTemplate> entryTemplate) -> void
+    {
+        const EntryTemplate& kept{ *m_Templates.emplace_back(std::move(entryTemplate)) };
+        for (auto& resolved : m_TheaterModels)
+        {
+            TheaterModel& model{ resolved.second };
+            if (model.State != TheaterModelState::NoTemplate || EntryModelOf(model.ModeTag) != kept.Model) continue;
+
+            model.Template = &kept;
+            model.State = TheaterModelState::Ready;
+        }
+
+        this->SaveDatum(kept);
+    }
+
+    auto EntryInjectionService::FindLooseObjects(std::span<const std::uint8_t> headers, std::span<const std::uint32_t> definitions, const ReadMemoryFunction& read)
+        -> std::vector<LooseObject>
+    {
+        std::vector<LooseObject> found{};
+        // By object found, whether it hangs from another.
+        std::vector<bool> isAttached{};
+        for (std::size_t index{ 0 }; index < headers.size() / k_ObjectHeaderBytes; ++index)
+        {
+            const std::uint8_t* header{ headers.data() + index * k_ObjectHeaderBytes };
+            std::uint16_t salt{ 0 };
+            std::uintptr_t address{ 0 };
+            std::memcpy(&salt, header + k_EntrySaltOffset, sizeof(salt));
+            std::memcpy(&address, header + k_EntryAddressOffset, sizeof(address));
+            if (salt == 0 || address == 0) continue;
+
+            std::uint32_t definition{ 0 };
+            if (!read(address + ObjeOffset::k_TagHandle, &definition, sizeof(definition)) || std::ranges::find(definitions, definition) == definitions.end()) continue;
+            const auto place{ static_cast<std::size_t>(std::ranges::find(found, definition, &LooseObject::Definition) - found.begin()) };
+            if (place < found.size() && !isAttached[place]) continue;
+
+            std::uint32_t parent{ 0 };
+            if (!read(address + ObjeOffset::k_ParentHandle, &parent, sizeof(parent))) continue;
+
+            const LooseObject object{ .Definition = definition, .Handle = static_cast<std::uint32_t>(salt) << 16 | static_cast<std::uint32_t>(index) };
+            if (place == found.size())
+            {
+                found.push_back(object);
+                isAttached.push_back(parent != k_NoHandle);
+            }
+            else if (parent == k_NoHandle)
+            {
+                found[place] = object;
+                isAttached[place] = false;
+            }
+        }
+
+        return found;
+    }
+
+    auto EntryInjectionService::CaptureLooseTemplates() -> void
+    {
+        if (m_TlsIndex == nullptr || !m_Sources.Read || (m_LooseLookFrame && m_Frame - *m_LooseLookFrame < k_LooseLookFrames)) return;
+
+        // note: With the saved datums unread every model would look as if it had none.
+        if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
+
+        std::vector<std::uint32_t> needed{};
+        for (const auto& [definition, model] : m_TheaterModels)
+        {
+            std::shared_ptr<const GhostLook> held{};
+            if (model.IsLoose && model.State == TheaterModelState::NoTemplate && !m_BlockedLoose.contains(definition) &&
+                this->FindDatum(GhostObject{ .DefinitionTag = definition, .IsLoose = true }, held).Datum == nullptr) needed.push_back(definition);
+        }
+        if (needed.empty()) return;
+
+        m_LooseLookFrame = m_Frame;
+        const std::vector<LooseObject> before{ std::exchange(m_LooseObjects, {}) };
+
+        const std::uintptr_t context{ Engine::Base::Hook::System::ReadThreadContext(*m_TlsIndex) };
+        std::uintptr_t headers{ 0 };
+        std::uintptr_t data{ 0 };
+        std::int32_t used{ 0 };
+        if (context == 0 || !m_Sources.Read(context + k_ThreadContextObjectDataOffset, &headers, sizeof(headers)) || headers == 0 ||
+            !m_Sources.Read(headers + k_DataArrayData, &data, sizeof(data)) || data == 0 ||
+            !m_Sources.Read(headers + k_DataArrayFirstUnusedIndex, &used, sizeof(used)) || used <= 0) return;
+
+        std::vector<std::uint8_t> table(static_cast<std::size_t>((std::min)(used, static_cast<std::int32_t>(k_FakeObjectIndex))) * k_ObjectHeaderBytes);
+        if (!m_Sources.Read(data, table.data(), table.size())) return;
+
+        m_LooseObjects = EntryInjectionService::FindLooseObjects(table, needed, m_Sources.Read);
+        for (const LooseObject& object : m_LooseObjects)
+        {
+            if (m_Templates.size() >= k_MaxEntryTemplates) return;
+            if (std::ranges::find(before, object) == before.end()) continue;
+
+            // note: Two definitions can share a model, and the first one gave it.
+            const TheaterModel& model{ m_TheaterModels.at(object.Definition) };
+            if (model.State != TheaterModelState::NoTemplate) continue;
+
+            auto entryTemplate{ std::make_unique<EntryTemplate>() };
+            entryTemplate->Model = EntryModelOf(model.ModeTag);
+            bool isCleaned{ false };
+            entryTemplate->Datum = this->CopyDatum(object.Handle, entryTemplate->DatumHeader, isCleaned);
+            if (!isCleaned || DefinitionOfDatum(entryTemplate->Datum) != object.Definition) continue;
+
+            m_Log.Message("[EntryInjectionService] INFO: Template of model {} taken from object {:08X} of the table: a datum of {} bytes.", entryTemplate->Model,
+                object.Handle, entryTemplate->Datum.size());
+            this->AddTemplate(std::move(entryTemplate));
         }
     }
 
@@ -2752,7 +2956,7 @@ namespace Engine::Render::DrawCapture::System
                 if (object.Prop != 0) continue;
 
                 std::shared_ptr<const GhostLook> held{};
-                if (this->FindDatum(object.DefinitionTag, object.Look, object.Prop != 0, held).Datum == nullptr) ++m_ActorStatus.WithoutDatum;
+                if (this->FindDatum(object, held).Datum == nullptr) ++m_ActorStatus.WithoutDatum;
             }
         }
         m_ActorStatus.PoseNote = isActors ? m_PoseNote : std::string{};
@@ -2764,6 +2968,7 @@ namespace Engine::Render::DrawCapture::System
         m_BuiltTemplates = m_Templates.size();
         // note: The panel of the theater decides with these counts when to hide its bot, so the actors are never in them.
         m_TheaterCounts = TheaterCounts{};
+        for (auto& resolved : m_TheaterModels) resolved.second.IsLoose = false;
         if (isActors) return;
 
         m_TheaterCounts = TheaterCounts{ .Ghosts = static_cast<std::uint32_t>(m_GhostFrame->Ghosts.size()) };
@@ -2773,7 +2978,8 @@ namespace Engine::Render::DrawCapture::System
             for (const GhostObject& object : ghost.Objects)
             {
                 ++m_TheaterCounts.Objects;
-                const TheaterModel& model{ this->ResolveTheaterModel(object.DefinitionTag) };
+                TheaterModel& model{ this->ResolveTheaterModel(object.DefinitionTag) };
+                model.IsLoose = model.IsLoose || object.IsLoose;
 
                 if (model.State == TheaterModelState::Unresolved)
                 {
@@ -2873,7 +3079,7 @@ namespace Engine::Render::DrawCapture::System
             if (!status.Problem.empty()) continue;
 
             std::shared_ptr<const GhostLook> held{};
-            const DatumSource datum{ this->FindDatum(prop.Definition, k_NoLook, true, held) };
+            const DatumSource datum{ this->FindDatum(GhostObject{ .DefinitionTag = prop.Definition, .Prop = prop.Id }, held) };
             if (datum.Datum == nullptr) status.Problem = "waiting for its model: look at one of these objects in the map";
             else if (!NodeOffsetOf(*datum.Datum, model.Mode.NodeCount)) status.Problem = "its model and the object it is copied from have different nodes";
             else status.Problem = std::move(found.Problem);

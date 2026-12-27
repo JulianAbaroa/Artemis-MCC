@@ -103,6 +103,15 @@ export namespace DevTools::Workbench::Theater::System
         // Draws the runs folder, the training, the configuration of its map and the filter of the runs.
         auto DrawTraining() -> void;
 
+        // return: The trainings of the runs folder and then the films of this PC, each by the name of its .gmatch.
+        auto ListRecordings() const -> std::vector<TheaterTraining>;
+
+        // Draws the map of a film: the recorded configuration it is played on.
+        auto DrawFilmMap(const std::string& training, const std::string& mapVariant) -> void;
+
+        // Draws the combo with the recorded configurations of a training.
+        auto DrawConfigCombo(const std::string& training) -> void;
+
         // Draws the combo with the maps of the runs of a training. While a Play runs a choice changes the map of the match (ChangeMap).
         auto DrawRunsMap(const std::string& training, const std::vector<RunsMap>& runsMaps, const std::string& chosen) -> void;
 

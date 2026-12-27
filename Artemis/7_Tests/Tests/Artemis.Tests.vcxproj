@@ -393,6 +393,7 @@
     <ClCompile Include="Viewer\AnimatorTests.cpp" />
     <ClCompile Include="Engine\GhostVertexDumpTests.cpp" />
     <ClCompile Include="Viewer\TheaterLibraryTests.cpp" />
+    <ClCompile Include="Viewer\TheaterFilmTests.cpp" />
     <ClCompile Include="Viewer\TheaterBenchTests.cpp" />
     <ClCompile Include="Viewer\TheaterEqualTests.cpp" />
     <ClCompile Include="Viewer\TheaterServiceTests.cpp" />

@@ -148,6 +148,31 @@ TEST(FilmMapVariantTests, RemovingTheMovableObjectsLeavesTheRestWhereItWas)
 }
 
 // note: The films of the desktop are the user's and are not in the repository: without them there is nothing to read.
+TEST(FilmMapVariantTests, AFreeFlagStandHasNoLabelAndStaysInEveryGametype)
+{
+    constexpr std::uint8_t k_Flags{ 0x2C };
+    Bytes block{ MakeMapVariant(u"Stands", std::array{ TestPlacement{ .Palette = 0x3E, .ForgeFlags = k_Flags }, TestPlacement{ .Palette = 0x4A, .ForgeFlags = k_Flags },
+        TestPlacement{ .Palette = 0x3E, .ForgeFlags = k_Normal } }) };
+    const auto labelAt = [](std::size_t index) -> std::size_t { return Constant::k_PlacementsOffset + index * Constant::k_PlacementSize + Offset::k_GametypeLabel; };
+    for (std::size_t index{ 0 }; index < 3; ++index) Put<std::uint16_t>(block, labelAt(index), 4);
+
+    const auto free{ MapVariant::FreeFlagStands(block) };
+    ASSERT_TRUE(free.has_value()) << free.error();
+    EXPECT_EQ(free->Freed, 2u);
+
+    // Only the label and the bit of the stands change.
+    Bytes expected{ block };
+    Put<std::uint16_t>(expected, labelAt(0), Constant::k_NoLabel);
+    Put<std::uint16_t>(expected, labelAt(2), Constant::k_NoLabel);
+    Put<std::uint8_t>(expected, Constant::k_PlacementsOffset + Offset::k_ForgeFlags, k_Normal);
+    EXPECT_EQ(free->Block, expected);
+    EXPECT_EQ(Get<std::uint8_t>(PlacementOf(free->Block, 1), Offset::k_ForgeFlags), k_Flags);
+
+    EXPECT_FALSE(MapVariant::FreeFlagStands(Bytes(10)).has_value());
+    Put<std::uint32_t>(block, Constant::k_MapVariantMapIdOffset, 3010);
+    EXPECT_FALSE(MapVariant::FreeFlagStands(block).has_value());
+}
+
 TEST(FilmMapVariantTests, EveryFilmOfTheDesktopGivesAMapVariantThatHoldsTogether)
 {
     std::size_t length{ 0 };

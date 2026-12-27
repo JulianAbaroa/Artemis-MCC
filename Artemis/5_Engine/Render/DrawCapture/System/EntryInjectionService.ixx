@@ -82,6 +82,8 @@ export namespace Engine::Render::DrawCapture::System
         using GhostSkinSource = Engine::Render::DrawCapture::Type::GhostSkinSource;
         using InstanceMember = Engine::Render::DrawCapture::Type::InstanceMember;
         using EntryTemplate = Engine::Render::DrawCapture::Type::EntryTemplate;
+        using LooseObject = Engine::Render::DrawCapture::Type::LooseObject;
+        using ReadMemoryFunction = Engine::Render::DrawCapture::Type::ReadMemoryFunction;
         using GhostFrame = Engine::Render::DrawCapture::Type::GhostFrame;
         using GhostPoseOptions = Engine::Render::DrawCapture::Type::GhostPoseOptions;
         using TargetSources = Engine::Render::DrawCapture::Type::TargetSources;
@@ -161,10 +163,20 @@ export namespace Engine::Render::DrawCapture::System
         // param renderState: What BoundRenderState gives, not empty.
         static auto ReadBlockColors(std::span<const std::uint8_t> renderState) -> BlockColors;
 
-        // Writes which object the materials of a model ask while it is drawn: none while a prop is drawn, so nothing is looked up in the table of the game, and then
-        // the fake object of its slot again, which the engine had written there itself.
+        // return: Whether the object is drawn by itself and whole: a prop, or a loose object of a film. Two of a model can differ in their parts and materials, and
+        // one can be larger than the sphere of a biped.
+        static auto IsDrawnAlone(const GhostObject& object) -> bool;
+
+        // return: An object of the table for each of the definitions, in the order they are found: the first that hangs from no other, else the first of all (the
+        // turret of a vehicle always hangs from it).
+        // param headers: The headers of the objects, k_ObjectHeaderBytes each.
+        // param read: Reads the memory of the game.
+        static auto FindLooseObjects(std::span<const std::uint8_t> headers, std::span<const std::uint32_t> definitions, const ReadMemoryFunction& read) -> std::vector<LooseObject>;
+
+        // Writes which object the materials of a model ask while it is drawn: none while an object drawn alone is, so nothing is looked up in the table of the game,
+        // and then the fake object of its slot again, which the engine had written there itself.
         // param renderState: What BoundRenderState gives, not empty.
-        static auto WriteMaterialObject(std::span<std::uint8_t> renderState, std::uint32_t slot, bool isProp) -> void;
+        static auto WriteMaterialObject(std::span<std::uint8_t> renderState, std::uint32_t slot, bool isAlone) -> void;
 
         // Writes the change colors of a render state and their count, and nothing else of it.
         // param renderState: What BoundRenderState gives, not empty.
@@ -295,6 +307,9 @@ export namespace Engine::Render::DrawCapture::System
         // it was counted from and what the count found.
         std::vector<std::unique_ptr<EntryTemplate>> m_Templates{};
         std::unordered_map<std::uint32_t, TheaterModel> m_TheaterModels{};
+        // What the last look at the table of objects found (CaptureLooseTemplates) and its frame.
+        std::vector<LooseObject> m_LooseObjects{};
+        std::optional<std::uint32_t> m_LooseLookFrame{};
         // GR0 R3: the frame is shared with the store, not copied (an empty one until the first arrives).
         std::shared_ptr<const GhostFrame> m_GhostFrame{ std::make_shared<const GhostFrame>() };
         // The frame of the source that is drawn (m_GhostFrame is a posed copy of it while an actor has a pose).
@@ -411,6 +426,13 @@ export namespace Engine::Render::DrawCapture::System
         // Takes a template of each visible entry whose model a ghost needs and has none yet: the datum of its object, when it copies.
         auto CaptureTemplates(std::uintptr_t module, const std::vector<EntryCandidate>& candidates) -> void;
 
+        // Takes a template for the models of the loose objects of a film that have no datum, from the table of objects of the game, seen or not. Every
+        // k_LooseLookFrames frames, and nothing without such a model.
+        auto CaptureLooseTemplates() -> void;
+
+        // Keeps a template, gives it to the models that wait for one and saves its datum.
+        auto AddTemplate(std::unique_ptr<EntryTemplate> entryTemplate) -> void;
+
         // Takes the newest frame of ghosts and, when it or the templates changed, counts its objects: the ones with no render model, the ones with no template
         // and the models still without one.
         auto CountGhosts() -> void;
@@ -483,12 +505,22 @@ export namespace Engine::Render::DrawCapture::System
 
         // The datums kept on disk (k_SavedDatumFile), by mode tag. They are read once, the first time a ghost is built as an object. Each new datum copy of a
         // template is added and the file written again. A ghost whose model has no template takes the saved datum of its mode when the counts of the layout match.
+        // The ones of the loose objects of a film are apart, by definition (k_LooseDatumFile), so a film never takes the place of
+        // the ones a training is drawn with. A ghost of a training takes one of them only when its mode has none.
         auto LoadSavedDatums() -> void;
         auto SaveDatum(const EntryTemplate& entryTemplate) -> void;
-        // param look: The look the ghost asks for, k_NoLook for none.
+        // Writes the files that changed, once for all the datums of a look.
+        auto WriteSavedDatums() -> void;
+        // Writes one file whole, or leaves the one there was.
+        auto WriteDatumFile(std::string_view name, const std::unordered_map<std::uint32_t, SavedDatum>& datums) -> bool;
+        // The engine faulted with a loose object: its definition is not drawn again in this match, and the datums of it are forgotten, so another one is taken the next
+        // (but for a body, whose datums the players share).
+        auto BlockLoose(const GhostObject& object) -> void;
+        // return: Whether the engine faulted with a loose object of that definition. The biped of a player is never blocked: it takes another datum.
+        auto IsBlocked(const GhostObject& object) const -> bool;
         // param held: Keeps the look while the source is used.
-        // note: A prop never uses a saved one. They are kept by the number of a tag, which is another model in another map, and only the many nodes of a biped tell.
-        auto FindDatum(std::uint32_t definition, std::uint32_t look, bool isProp, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
+        // note: A prop never uses a saved one, and a loose object only one of its own definition. They are kept by the number of a tag, which is another model in another map, and only the many nodes of a biped tell.
+        auto FindDatum(const GhostObject& object, std::shared_ptr<const GhostLook>& held) const -> DatumSource;
 
         // AN.1, the looks with a name (k_LookFolder): read once, at the first frame. The request of the panel is taken at the start of a frame, ghosts or not, and
         // the biped is found by its handle, so it works in first person too, when the game draws no entry of it.
@@ -550,7 +582,12 @@ export namespace Engine::Render::DrawCapture::System
         bool m_IsFakeObjectFaulted{ false };
         bool m_IsFakeObjectLogged{ false };
         std::unordered_map<std::uint32_t, SavedDatum> m_SavedDatums{};
+        // By definition, the ones of the loose objects.
+        std::unordered_map<std::uint32_t, SavedDatum> m_LooseDatums{};
         bool m_IsSavedDatumsLoaded{ false };
+        bool m_IsSavedChanged{ false };
+        bool m_IsLooseChanged{ false };
+        std::set<std::uint32_t> m_BlockedLoose{};
         bool m_IsLooksLoaded{ false };
         // The looks a ghost asked for that were not there, said once each.
         std::set<std::uint32_t> m_MissingLooks{};

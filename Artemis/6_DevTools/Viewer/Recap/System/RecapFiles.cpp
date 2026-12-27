@@ -31,9 +31,7 @@ namespace
     namespace MatchPlayerBit = Blam::Layout::MatchFile::Type::MatchPlayerBit;
 
     using Common::Engine::Type::k_TicksPerSecond;
-
-    // Where the recorder of the Mod leaves the matches, inside the Artemis folder.
-    constexpr std::string_view k_MatchesFolder{ "Matches" };
+    using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
 
     auto TeamOf(std::uint8_t team) -> Team
     {
@@ -43,11 +41,9 @@ namespace
     // return: Whether the player is in the map: alive, with a body and still in the match.
     auto IsShown(const MatchPlayerRow& row) -> bool
     {
-        constexpr std::uint8_t k_Living{ MatchPlayerBit::k_HasBody | MatchPlayerBit::k_IsAlive };
-
         // note: The connection is bits: who leaves before the first spawn is 10.
         const bool isGone{ (row.Connection & std::to_underlying(ConnectionState::Disconnected)) != 0 };
-        return (row.Bits & k_Living) == k_Living && !isGone && IsFinite(row.Position);
+        return (row.Bits & MatchPlayerBit::k_Living) == MatchPlayerBit::k_Living && !isGone && IsFinite(row.Position);
     }
 }
 
@@ -130,7 +126,7 @@ namespace DevTools::Viewer::Recap::System
             const std::string storage{ m_SettingsStore.GetAppDataDirectory() };
             if (storage.empty()) throw std::runtime_error{ "There is no Artemis folder in LOCALAPPDATA." };
 
-            std::vector<RecapFile> files{ ListRecapFiles(std::filesystem::path{ storage } / k_MatchesFolder) };
+            std::vector<RecapFile> files{ ListRecapFiles(std::filesystem::path{ storage } / k_MatchesFolderName) };
             const std::size_t count{ files.size() };
             m_RecapStore.SetFiles(std::move(files));
             return count == 0 ? std::string{ "There are no matches in the folder Matches of Artemis." } : std::format("{} match(es) in the folder.", count);
@@ -151,6 +147,12 @@ namespace DevTools::Viewer::Recap::System
         if (!film)
         {
             m_Followed.reset();
+            // note: A reading that has not ended would put it back.
+            if (m_FollowedFile.empty() || m_RecapStore.CopyStatus().IsBusy) return;
+
+            const std::shared_ptr<const RecapMatch> left{ m_RecapStore.GetMatch() };
+            if (left && left->Path == m_FollowedFile) m_RecapStore.SetMatch(nullptr, m_RecapStore.GetEngineStarts());
+            m_FollowedFile.clear();
             return;
         }
 
@@ -165,7 +167,10 @@ namespace DevTools::Viewer::Recap::System
         }
 
         // Asked once for each load and match of the game: a file that cannot be read is not read again in every frame. Another reading is waited for.
-        if (this->RequestLoad(film->MatchFile)) m_Followed = followed;
+        if (!this->RequestLoad(film->MatchFile)) return;
+
+        m_Followed = followed;
+        m_FollowedFile = film->MatchFile;
     }
 
     auto RecapReaderService::Start(std::function<std::string()> work) -> bool

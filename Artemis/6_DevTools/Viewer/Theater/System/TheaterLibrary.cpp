@@ -35,12 +35,14 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunLocation;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
+    using Blam::Runtime::Theater::Type::Run::RunScope;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using Engine::Render::DrawCapture::Type::k_NoTeam;
+    using DevTools::Viewer::Theater::Type::FilmRuns;
     using DevTools::Viewer::Theater::Type::PaceSample;
     using DevTools::Viewer::Theater::Type::PaceSpread;
     using DevTools::Viewer::Theater::Type::TheaterPace;
@@ -247,6 +249,13 @@ namespace DevTools::Viewer::Theater::System
                 if (!film.Reason.empty())
                 {
                     library.Reason = std::move(film.Reason);
+                    return library;
+                }
+
+                const std::uint32_t mapId{ film.Runs.front().MapId };
+                if (request.MapId != 0 && mapId != 0 && mapId != request.MapId)
+                {
+                    library.Reason = std::format("the film was played on the map {} and the match that runs is on the map {}. Choose the configuration of its map.", mapId, request.MapId);
                     return library;
                 }
 
@@ -664,6 +673,7 @@ namespace DevTools::Viewer::Theater::System
                     made.Team = object.Team;
                     made.IsBiped = object.Role == PoseRole::Biped;
                     made.Part = GhostPartOf(object);
+                    made.IsLoose = instant.Scope == RunScope::FilmWorld;
                 }
 
                 ghost.Team = ChooseGhostTeam(objects);
@@ -688,6 +698,7 @@ namespace DevTools::Viewer::Theater::System
                     made.Team = source.Team;
                     made.IsBiped = source.IsBiped;
                     made.Part = source.Part;
+                    made.IsLoose = source.IsLoose;
                     for (BoneMatrix& node : made.Nodes)
                     {
                         node.Translation[0] += offset.X;

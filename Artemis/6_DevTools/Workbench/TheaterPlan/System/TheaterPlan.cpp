@@ -2,6 +2,7 @@ module DevTools.Workbench.TheaterPlan.System;
 
 import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
+import Engine.Match.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import std;
@@ -9,6 +10,7 @@ import std;
 namespace
 {
     using Engine::Base::Puppet::Type::ObjectHide;
+    using Engine::Match::Type::ConfigMap;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
@@ -88,6 +90,17 @@ namespace DevTools::Workbench::TheaterPlan::System
         if (!runsMapVariant.empty() && std::ranges::find(configs, runsMapVariant) != configs.end()) return std::string{ runsMapVariant };
         if (saved == k_RunningMatchConfig) return {};
         return std::string{ saved };
+    }
+
+    auto ChooseFilmConfig(std::string_view mapVariant, std::span<const ConfigMap> maps) -> std::string
+    {
+        const ConfigMap* chosen{ nullptr };
+        for (const ConfigMap& map : maps)
+        {
+            if (map.MapVariant == mapVariant && (chosen == nullptr || map.Placements < chosen->Placements)) chosen = &map;
+        }
+
+        return chosen != nullptr && !mapVariant.empty() ? chosen->Config : std::string{};
     }
 
     auto DecideTheater(const TheaterFacts& facts) -> TheaterDecision

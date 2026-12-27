@@ -9,6 +9,7 @@ import Blam.Layout.MatchFile.System;
 import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
 import DevTools.Viewer.Recap.System;
+import DevTools.Viewer.Theater.Type;
 import Tests.Support.Log;
 import std;
 
@@ -43,6 +44,7 @@ namespace
     using DevTools::Viewer::Recap::Type::RecapTrail;
     using DevTools::Viewer::Recap::Type::RibbonPoint;
     using DevTools::Viewer::Recap::Type::RibbonVertex;
+    using DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
     using Blam::Layout::MatchFile::Type::k_NoSlot;
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
@@ -446,6 +448,48 @@ TEST(RecapReaderServiceTests, AMatchIsLoadedOnItsThreadAndABadFileSaysWhy)
     EXPECT_TRUE(store.CopyStatus().IsProblem);
     EXPECT_FALSE(store.CopyStatus().Message.empty());
     EXPECT_EQ(store.GetMatch(), match);
+
+    // The film of the theater is read once for each load and match of the game, also when it cannot be read.
+    store.SetMatch(nullptr, store.GetEngineStarts());
+    const TheaterFilmTick film{ .Load = 1, .MatchFile = folder / "good.gmatch", .Tick = 60 };
+    reader.FollowTheater(film);
+    wait();
+    ASSERT_TRUE(store.GetMatch());
+    EXPECT_EQ(store.GetMatch()->Path, film.MatchFile);
+    store.SetMatch(nullptr, store.GetEngineStarts());
+    reader.FollowTheater(film);
+    EXPECT_FALSE(store.CopyStatus().IsBusy);
+    EXPECT_EQ(store.GetMatch(), nullptr);
+
+    store.ObserveEngineStarts(store.GetEngineStarts() + 1);
+    reader.FollowTheater(film);
+    wait();
+    EXPECT_TRUE(store.GetMatch());
+
+    // The same file in another load is already there, and one that is gone leaves its problem.
+    const auto kept{ store.GetMatch() };
+    reader.FollowTheater(TheaterFilmTick{ .Load = 2, .MatchFile = film.MatchFile });
+    wait();
+    EXPECT_EQ(store.GetMatch(), kept);
+    reader.FollowTheater(TheaterFilmTick{ .Load = 3, .MatchFile = folder / "gone.gmatch" });
+    wait();
+    EXPECT_TRUE(store.CopyStatus().IsProblem);
+    reader.FollowTheater(TheaterFilmTick{ .Load = 3, .MatchFile = folder / "gone.gmatch" });
+    EXPECT_FALSE(store.CopyStatus().IsBusy);
+
+    // Without the film the match read for it goes, and one the user loaded stays.
+    reader.FollowTheater(TheaterFilmTick{ .Load = 4, .MatchFile = film.MatchFile });
+    wait();
+    store.SetMatch(nullptr, store.GetEngineStarts());
+    reader.FollowTheater(TheaterFilmTick{ .Load = 5, .MatchFile = film.MatchFile });
+    wait();
+    ASSERT_TRUE(store.GetMatch());
+    reader.FollowTheater(std::nullopt);
+    EXPECT_EQ(store.GetMatch(), nullptr);
+    store.SetMatch(kept, store.GetEngineStarts());
+    reader.FollowTheater(TheaterFilmTick{ .Load = 6, .MatchFile = film.MatchFile });
+    reader.FollowTheater(std::nullopt);
+    EXPECT_EQ(store.GetMatch(), kept);
 
     std::filesystem::remove_all(folder);
 }

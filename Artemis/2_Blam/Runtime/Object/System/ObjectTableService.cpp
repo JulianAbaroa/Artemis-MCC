@@ -56,7 +56,7 @@ namespace
     using Blam::Runtime::Object::Type::Constant::k_NotPlacedAtStartBit;
     using Blam::Runtime::Object::Type::Constant::k_SymmetryShift;
     using Blam::Runtime::Object::Type::Constant::k_SymmetryMask;
-    using Blam::Runtime::Object::Type::Constant::k_GameSpecificBit;
+    using Blam::Layout::Object::Type::Constant::k_GameSpecificBit;
     using Blam::Layout::Object::Type::Constant::k_FixedBit;
     using Blam::Runtime::Object::Type::Constant::k_InPhantomBit;
     using Blam::Layout::Object::Type::Constant::k_PhasedBit;

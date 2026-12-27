@@ -13,6 +13,7 @@ import Engine.Base.Puppet.Type;
 import Engine.Render.DrawCapture.Type;
 import Bridge.Transport.Type;
 import Contract.Bridge.Type;
+import Blam.Layout.MatchFile.Type;
 import Blam.Runtime.Theater.Type;
 import Perception.Match.Type;
 import Perception.Players.Type;
@@ -60,6 +61,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRunsMap;
+    using DevTools::Viewer::Theater::System::IsMatchFile;
+    using DevTools::Viewer::Theater::System::ListFilms;
     using DevTools::Viewer::Theater::System::ParseGhostCounts;
     using DevTools::Viewer::Theater::System::ReadRunsMaps;
     using DevTools::Workbench::Theater::Type::TheaterAction;
@@ -79,6 +82,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterRound;
     using DevTools::Workbench::Theater::Type::TheaterStep;
     using DevTools::Workbench::Theater::Type::TheaterTraining;
+    using DevTools::Workbench::TheaterPlan::System::ChooseFilmConfig;
     using DevTools::Workbench::TheaterPlan::System::ChooseMapConfig;
     using DevTools::Workbench::TheaterPlan::System::DecideBotHide;
     using DevTools::Workbench::TheaterPlan::System::DecideMapChange;
@@ -92,6 +96,7 @@ namespace
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
+    using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
@@ -100,6 +105,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
+    using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
     // The bots of a launch: one on the team of the local player, a live spartan the templates of the ghosts are taken from.
@@ -212,6 +218,14 @@ namespace DevTools::Workbench::Theater::System
         const bool isOnMap{ isPlayMatch || config.empty() || this->GetMapName() == config };
         const bool isMapNoted{ m_MapNote.MatchStart != 0 && m_MapNote.MatchStart == engineStarts };
 
+        // A film is not loaded on another map, so it waits until the number of this one is known, but not forever.
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
+        const auto tick{ m_TickStore.Acquire() };
+        const bool isMapKnown{ !chosen || !IsMatchFile(chosen->IndexPath) || (tick && tick->MapId != 0) };
+        if (isMapKnown || !isMatchRunning) play.MapNumberWait.reset();
+        else if (!play.MapNumberWait) play.MapNumberWait = now;
+        const bool isMapWaited{ play.MapNumberWait && duration<double>(now - *play.MapNumberWait).count() >= k_MapWaitSeconds };
+
         const TheaterFacts facts{
             .IsPlayRequested = true,
             .HasMapConfig = !config.empty(),
@@ -226,7 +240,7 @@ namespace DevTools::Workbench::Theater::System
             .IsRunsAsked = play.IsRunsAsked,
             .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
             .IsMatchEnded = isMatchEnded,
-            .IsMapReady = !isMapNoted || IsRoundOfMap(m_MapNote.Round, this->ReadRound()),
+            .IsMapReady = (isMapKnown || isMapWaited) && (!isMapNoted || IsRoundOfMap(m_MapNote.Round, this->ReadRound())),
         };
 
         const TheaterDecision decision{ DecideTheater(facts) };
@@ -282,7 +296,7 @@ namespace DevTools::Workbench::Theater::System
 
         if (!m_TheaterUIStore.IsTrainingsListed())
         {
-            m_TheaterUIStore.SetTrainings(ListTrainings(std::filesystem::path{ m_TheaterUIStore.GetRunsFolder() }));
+            m_TheaterUIStore.SetTrainings(this->ListRecordings());
             m_TheaterUIStore.SetTrainingsListed(true);
         }
 
@@ -303,22 +317,29 @@ namespace DevTools::Workbench::Theater::System
 
                 ImGui::EndCombo();
             }
-            playing.Tooltip("The trainings of the runs folder. Saved.");
+            playing.Tooltip("The trainings of the runs folder, then the films this PC has the match (.gmatch) and the poses (.gpose) of. Saved.");
 
             ImGui::SameLine();
             if (ImGui::Button("Refresh")) m_TheaterUIStore.SetTrainingsListed(false);
-            StatusGuiService::ShowTooltip("Reads the runs folder again, for a training made meanwhile.");
+            StatusGuiService::ShowTooltip("Reads the folders again, for a training, a film or a map made meanwhile.");
 
-            if (!training.empty() && !FindTraining(trainings, training)) ImGui::TextDisabled("%s has no .gidx in the runs folder.", training.c_str());
-            if (trainings.empty()) ImGui::TextDisabled("No training in the runs folder.");
+            if (!training.empty() && !FindTraining(trainings, training)) ImGui::TextDisabled("%s is no longer in its folder.", training.c_str());
+            if (trainings.empty()) ImGui::TextDisabled("No training in the runs folder, and no film with its poses on this PC.");
         }
 
         {
             const TheaterTraining* chosen{ FindTraining(trainings, training) };
             const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
             const std::vector<std::string>& configNames{ m_TheaterUIStore.GetConfigNames() };
+            const bool isFilm{ chosen && IsMatchFile(chosen->IndexPath) };
             const bool isRunsConfig{ !runsMapVariant.empty() && std::ranges::find(configNames, runsMapVariant) != configNames.end() };
             const std::vector<RunsMap> runsMaps{ chosen ? this->FindRunsMaps(*chosen) : std::vector<RunsMap>{} };
+            if (isFilm)
+            {
+                this->DrawFilmMap(training, runsMapVariant);
+                return;
+            }
+
             if (runsMaps.size() > 1)
             {
                 this->DrawRunsMap(training, runsMaps, runsMapVariant);
@@ -337,25 +358,7 @@ namespace DevTools::Workbench::Theater::System
                 if (!runsMapVariant.empty()) ImGui::TextDisabled("The runs were recorded on %s, and no recorded configuration has that name.", runsMapVariant.c_str());
 
                 DisabledScope playing{ isPlaying, k_PlayingReason };
-                const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
-                const bool isRunning{ config.empty() || config == k_RunningMatchConfig };
-                const bool isComboOpen{ ImGui::BeginCombo("Map", isRunning ? k_NoConfigLabel : config.c_str()) };
-
-                // The folder is read each time the list opens, as the Simulation tab does.
-                if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
-                m_TheaterUIStore.SetConfigComboOpen(isComboOpen);
-
-                if (isComboOpen)
-                {
-                    if (ImGui::Selectable(k_NoConfigLabel, isRunning)) m_TheaterUIStore.SetMapConfig(training, {});
-
-                    for (const std::string& name : m_TheaterUIStore.GetConfigNames())
-                    {
-                        if (ImGui::Selectable(name.c_str(), name == config)) m_TheaterUIStore.SetMapConfig(training, name);
-                    }
-
-                    ImGui::EndCombo();
-                }
+                this->DrawConfigCombo(training);
                 playing.Tooltip("Only for runs recorded before the recorder saved the map name, or on a map no recorded configuration is named as: the "
                     "recorded configuration the match of this training is launched with. Play leaves another match and launches this one from the custom "
                     "games lobby. (the match that runs now): nothing is launched. Saved for each training.");
@@ -403,6 +406,58 @@ namespace DevTools::Workbench::Theater::System
         if (isChanged) m_TheaterUIStore.SetRequest(request);
 
         ImGui::TreePop();
+    }
+
+    auto TheaterUIService::ListRecordings() const -> std::vector<TheaterTraining>
+    {
+        std::vector<TheaterTraining> recordings{ ListTrainings(std::filesystem::path{ m_TheaterUIStore.GetRunsFolder() }) };
+        const std::filesystem::path storage{ m_SettingsStore.GetAppDataDirectory() };
+        if (storage.empty()) return recordings;
+
+        for (const std::filesystem::path& film : ListFilms(storage / k_MatchesFolderName, storage / k_PosesFolderName))
+        {
+            recordings.push_back(TheaterTraining{ .Name = film.filename().string(), .IndexPath = film });
+        }
+
+        return recordings;
+    }
+
+    auto TheaterUIService::DrawConfigCombo(const std::string& training) -> void
+    {
+        const std::string config{ m_TheaterUIStore.GetMapConfig(training) };
+        const bool isRunning{ config.empty() || config == k_RunningMatchConfig };
+        const bool isComboOpen{ ImGui::BeginCombo("Map", isRunning ? k_NoConfigLabel : config.c_str()) };
+
+        // The folder is read each time the list opens, as the Simulation tab does.
+        if (isComboOpen && !m_TheaterUIStore.IsConfigComboOpen()) m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
+        m_TheaterUIStore.SetConfigComboOpen(isComboOpen);
+
+        if (isComboOpen)
+        {
+            if (ImGui::Selectable(k_NoConfigLabel, isRunning)) m_TheaterUIStore.SetMapConfig(training, std::string{ k_RunningMatchConfig });
+
+            for (const std::string& name : m_TheaterUIStore.GetConfigNames())
+            {
+                if (ImGui::Selectable(name.c_str(), name == config)) m_TheaterUIStore.SetMapConfig(training, name);
+            }
+
+            ImGui::EndCombo();
+        }
+    }
+
+    auto TheaterUIService::DrawFilmMap(const std::string& training, const std::string& mapVariant) -> void
+    {
+        ImGui::TextDisabled("A film played on %s.", mapVariant.empty() ? "a map without name" : mapVariant.c_str());
+        if (const std::string config{ m_TheaterUIStore.GetMapConfig(training) }; config.empty() || config == k_RunningMatchConfig)
+        {
+            ImGui::TextWrapped("No configuration is chosen, so the film plays on the match that runs. If none has its map, make one from the film in the Simulation tab, then Refresh.");
+        }
+
+        DisabledScope playing{ m_TheaterUIStore.GetPlay().IsRequested, k_PlayingReason };
+        this->DrawConfigCombo(training);
+        playing.Tooltip("The recorded configuration the film is played on. The one made from the film without movable objects is chosen by itself, because the "
+            "vehicles, the weapons and the flags come from the film. A model with no copy on disk yet is not drawn there: play the film once on the "
+            "configuration with every object, which leaves the copies. Saved for each film.");
     }
 
     auto TheaterUIService::DrawRunsMap(const std::string& training, const std::vector<RunsMap>& runsMaps, const std::string& chosen) -> void
@@ -465,9 +520,11 @@ namespace DevTools::Workbench::Theater::System
 
             if (isStartWithEngine && chosen)
             {
-                const std::string map{ this->FindRunsMapVariant(*chosen) };
+                const std::string map{ IsMatchFile(chosen->IndexPath) ? m_TheaterUIStore.GetMapConfig(training) : this->FindRunsMapVariant(*chosen) };
+                const bool isWithoutMap{ IsMatchFile(chosen->IndexPath) && (map.empty() || map == k_RunningMatchConfig) };
                 ImGui::SameLine();
-                ImGui::TextDisabled("starts with the next match on %s", map.empty() ? "any map" : map.c_str());
+                if (isWithoutMap) ImGui::TextDisabled("does not start by itself: choose a configuration");
+                else ImGui::TextDisabled("starts with the next match on %s", map.empty() ? "any map" : map.c_str());
             }
             return;
         }
@@ -707,10 +764,12 @@ namespace DevTools::Workbench::Theater::System
         const std::string runsMapVariant{ chosen ? this->FindRunsMapVariant(*chosen) : std::string{} };
         const std::vector<std::string> configs{ m_MatchConfigService.ListConfigs() };
 
-        std::string config{ ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), runsMapVariant, configs) };
+        // note: A map played on a film may be named as a configuration that is not of it, so the one chosen for the film rules.
+        const bool isFilm{ chosen && IsMatchFile(chosen->IndexPath) };
+        std::string config{ ChooseMapConfig(m_TheaterUIStore.GetMapConfig(training), isFilm ? std::string{} : runsMapVariant, configs) };
 
         // note: The map chosen among the runs may have no recorded configuration: then the match the user starts on it is played.
-        if (config == runsMapVariant && std::ranges::find(configs, config) == configs.end()) config.clear();
+        if (!isFilm && config == runsMapVariant && std::ranges::find(configs, config) == configs.end()) config.clear();
 
         this->BeginPlay(std::move(config));
     }
@@ -739,15 +798,19 @@ namespace DevTools::Workbench::Theater::System
         if (!m_TheaterUIStore.IsStartWithEngine() || !isMatchRunning || engineStarts == m_TheaterUIStore.GetHandledStart()) return;
 
         const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
+        // note: The map of a film is the one of its configuration, which is not named as the map variant.
+        const bool isFilm{ chosen && IsMatchFile(chosen->IndexPath) };
+        const std::string runsMap{ chosen ? ChooseRunsMap(this->FindRunsMaps(*chosen), m_DirectorStore.GetMapName()) : std::string{} };
+        const std::string filmMap{ isFilm ? m_TheaterUIStore.GetMapConfig(chosen->Name) : std::string{} };
         const TheaterAutoStartFacts facts{
             .IsOptionOn = true,
-            .HasTraining = chosen != nullptr,
+            .HasTraining = chosen != nullptr && (!isFilm || (!filmMap.empty() && filmMap != k_RunningMatchConfig)),
             .IsMatchRunning = true,
             .EngineStarts = engineStarts,
             .HandledStart = m_TheaterUIStore.GetHandledStart(),
             .IsGameMapKnown = m_DirectorStore.GetMatchId() == engineStarts,
             // note: A match on any map of the runs starts them: the load keeps the runs of the map of the game.
-            .RunsMapVariant = chosen ? ChooseRunsMap(this->FindRunsMaps(*chosen), m_DirectorStore.GetMapName()) : std::string{},
+            .RunsMapVariant = isFilm ? filmMap : runsMap,
             .GameMapVariant = m_DirectorStore.GetMapName(),
         };
 
@@ -1083,6 +1146,13 @@ namespace DevTools::Workbench::Theater::System
 
         // The combo shows whether a configuration has the name before it is opened.
         m_TheaterUIStore.SetConfigNames(m_MatchConfigService.ListConfigs());
+
+        // note: A configuration that was deleted since is chosen again, and the match that runs is a choice too.
+        const std::string saved{ m_TheaterUIStore.GetMapConfig(training.Name) };
+        if (IsMatchFile(training.IndexPath) && !maps.empty() && saved != k_RunningMatchConfig && !std::ranges::contains(m_TheaterUIStore.GetConfigNames(), saved))
+        {
+            m_TheaterUIStore.SetMapConfig(training.Name, ChooseFilmConfig(maps.front().Name, m_MatchConfigService.ListConfigMaps()));
+        }
         m_Log.Message("[TheaterUIService] INFO: The runs of {} were recorded on {} maps, most of them on {}.", training.Name, maps.size(),
             maps.empty() ? std::string{ "a map without name" } : maps.front().Name);
         return maps;
@@ -1098,6 +1168,8 @@ namespace DevTools::Workbench::Theater::System
         request.PosesFolder = {};
         request.MapVariantName = ChooseMapVariant(map.empty(), m_DirectorStore.GetMapName(), map);
         request.IsMapVariantFromGame = map.empty();
+        // note: The same number the .gpose has.
+        if (const auto tick{ m_TickStore.Acquire() }) request.MapId = static_cast<std::uint32_t>(tick->MapId);
         m_TheaterStore.RequestLoad(std::move(request));
     }
 }

@@ -523,6 +523,34 @@ TEST_F(MatchConfigTests, CreateFromFilmTakesTheMapVariantWholeOrWithoutItsMovabl
     EXPECT_FALSE(m_Service.CreateFromFilm("Template", this->Library() / "Template.bin", "Map new", true).has_value());
     EXPECT_FALSE(m_Service.CreateFromFilm("Template", this->Library() / "nothing.film", "Map new", true).has_value());
     EXPECT_EQ(m_Service.ListConfigs(), (std::vector<std::string>{ "Map still", "Map whole", "Template" }));
+
+    const auto maps{ m_Service.ListConfigMaps() };
+    ASSERT_EQ(maps.size(), 3u);
+    EXPECT_EQ(maps[0].Config, "Map still");
+    EXPECT_EQ(maps[0].MapVariant, "Neon Tower");
+    EXPECT_EQ(maps[0].Placements, 2u);
+    EXPECT_EQ(maps[1].Placements, 3u);
+    EXPECT_EQ(maps[2].MapVariant, "Template");
+}
+
+TEST_F(MatchConfigTests, CreateFromFilmFreesTheFlagStandsOnlyWithoutTheMovableObjects)
+{
+    using Tests::Support::FilmFile::TestPlacement;
+
+    std::vector<std::byte> templateBytes{ MakeBuffer(0x11) };
+    std::ranges::copy(Tests::Support::FilmFile::MakeMapVariant(u"Template", {}), templateBytes.begin() + k_ConfigurationMapVariantOffset);
+    this->WriteConfig("Template.bin", templateBytes);
+
+    const std::vector<std::byte> film{ Tests::Support::FilmFile::MakeFilm(Tests::Support::FilmFile::MakeMapVariant(u"Neon Tower",
+        std::array{ TestPlacement{ .Palette = 0x3E, .ForgeFlags = 0x20 } })) };
+    const std::filesystem::path file{ this->Library().parent_path() / "match.film" };
+    std::ofstream{ file, std::ios::binary }.write(reinterpret_cast<const char*>(film.data()), static_cast<std::streamsize>(film.size()));
+    ASSERT_TRUE(m_Service.CreateFromFilm("Template", file, "Map whole", false).has_value());
+    ASSERT_TRUE(m_Service.CreateFromFilm("Template", file, "Map still", true).has_value());
+
+    constexpr std::size_t k_Flags{ Blam::Layout::Object::Type::Constant::k_PlacementsOffset + Blam::Layout::Object::Type::Mvar::Offset::k_ForgeFlags };
+    EXPECT_EQ(m_Service.ReadMapVariant("Map whole")[k_Flags], std::byte{ 0x20 });
+    EXPECT_EQ(m_Service.ReadMapVariant("Map still")[k_Flags], std::byte{ 0 });
 }
 
 TEST_F(MatchConfigTests, CreateFromFilmRefusesAMapVariantThatDoesNotFitTheTemplate)

@@ -11,6 +11,7 @@ namespace
 {
     using std::filesystem::path;
     using Common::Text::System::WideToUtf8;
+    using Engine::Match::Type::ConfigMap;
     using Engine::Match::Type::FilmConfig;
     using Engine::Match::Type::MatchConfig;
 
@@ -115,6 +116,19 @@ namespace Engine::Match::System
 
         std::ranges::sort(names);
         return names;
+    }
+
+    auto MatchConfigService::ListConfigMaps() const -> std::vector<ConfigMap>
+    {
+        std::vector<ConfigMap> maps{};
+        for (std::string& name : this->ListConfigs())
+        {
+            const std::vector<std::byte> block{ this->ReadMapVariant(name) };
+            const auto header{ LayoutMapVariant::Read(block) };
+            if (header) maps.push_back(ConfigMap{ .Config = std::move(name), .MapVariant = WideToUtf8(FilmFile::ReadVariantName(block)), .Placements = header->PlacementsInUse });
+        }
+
+        return maps;
     }
 
     auto MatchConfigService::LoadPending(std::string_view name) -> bool

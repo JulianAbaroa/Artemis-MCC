@@ -32,6 +32,7 @@ namespace
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostPose;
+    using Engine::Render::DrawCapture::Type::LooseObject;
 
     using Engine::Render::DrawCapture::Type::GhostPassGpu;
     using Engine::Render::DrawCapture::Type::InjectionPass;
@@ -139,6 +140,52 @@ TEST(EntryInjectionTheater, ClearsTheHandlesOfLiveObjectsInADatum)
     EXPECT_EQ(after[0], 0xFFFFFFFFu);
     EXPECT_EQ(after[1], handles[1]);
     EXPECT_EQ(after[2], handles[2]);
+}
+
+TEST(EntryInjectionTheater, ALooseObjectIsTheFirstOfItsDefinitionThatHangsFromNoOtherElseAnyOne)
+{
+    // The datums by their address: a definition and a parent.
+    struct Datum
+    {
+        std::uint32_t Definition{ 0 };
+        std::uint32_t Parent{ 0xFFFFFFFF };
+    };
+    const std::map<std::uintptr_t, Datum> datums{ { 0x1000, { .Definition = 5, .Parent = 0xE0010009 } }, { 0x2000, { .Definition = 5 } }, { 0x3000, { .Definition = 5 } },
+        { 0x4000, { .Definition = 6 } }, { 0x5000, { .Definition = 7, .Parent = 0xE0010009 } } };
+    const auto read = [&datums](std::uintptr_t address, void* destination, std::size_t bytes) -> bool
+    {
+        for (const auto& [start, datum] : datums)
+        {
+            const bool isDefinition{ address == start + ObjeOffset::k_TagHandle };
+            if (!isDefinition && address != start + ObjeOffset::k_ParentHandle) continue;
+            std::memcpy(destination, isDefinition ? &datum.Definition : &datum.Parent, bytes);
+            return true;
+        }
+        return false;
+    };
+
+    // Index 0 is empty, 1 hangs from another, 2 and 3 are of the same definition, 4 is not asked, 5 cannot be read and 6, the only one of its definition, hangs from another.
+    constexpr std::array<std::uintptr_t, 7> addresses{ 0, 0x1000, 0x2000, 0x3000, 0x4000, 0x9000, 0x5000 };
+    std::vector<std::uint8_t> headers(addresses.size() * k_ObjectHeaderBytes);
+    for (std::size_t index{ 1 }; index < addresses.size(); ++index)
+    {
+        const auto salt{ static_cast<std::uint16_t>(0xE000 + index) };
+        std::memcpy(headers.data() + index * k_ObjectHeaderBytes, &salt, sizeof(salt));
+        std::memcpy(headers.data() + index * k_ObjectHeaderBytes + 0x10, &addresses[index], sizeof(std::uintptr_t));
+    }
+
+    const std::array<std::uint32_t, 3> asked{ 5, 7, 8 };
+    EXPECT_EQ(EntryInjectionService::FindLooseObjects(headers, asked, read), (std::vector<LooseObject>{ LooseObject{ .Definition = 5, .Handle = 0xE0020002 },
+        LooseObject{ .Definition = 7, .Handle = 0xE0060006 } }));
+    EXPECT_TRUE(EntryInjectionService::FindLooseObjects(headers, {}, read).empty());
+}
+
+TEST(EntryInjectionTheater, APropAndALooseObjectAreDrawnAlone)
+{
+    EXPECT_FALSE(EntryInjectionService::IsDrawnAlone(GhostObject{}));
+    EXPECT_FALSE(EntryInjectionService::IsDrawnAlone(GhostObject{ .IsBiped = true }));
+    EXPECT_TRUE(EntryInjectionService::IsDrawnAlone(GhostObject{ .Prop = 3 }));
+    EXPECT_TRUE(EntryInjectionService::IsDrawnAlone(GhostObject{ .IsLoose = true }));
 }
 
 TEST(EntryInjectionTheater, SavedDatumsReadBackAsWritten)

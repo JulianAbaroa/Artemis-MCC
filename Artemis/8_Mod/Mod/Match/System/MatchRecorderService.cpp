@@ -30,8 +30,9 @@ namespace
     namespace FileCodec = Blam::Layout::MatchFile::System;
     namespace RowCodec = Bridge::Codec::Match::System;
 
+    using Blam::Layout::MatchFile::Type::k_MatchExtension;
+
     constexpr std::string_view k_Source{ "artemis" };
-    constexpr std::string_view k_MatchExtension{ ".gmatch" };
     constexpr std::string_view k_PartExtension{ ".gmatch.part" };
 
     // return: The path without extension of the recording of the time, yyyyMMdd_HHmmss_<pid> in local time, with _2 ... _999 while one of that name exists.

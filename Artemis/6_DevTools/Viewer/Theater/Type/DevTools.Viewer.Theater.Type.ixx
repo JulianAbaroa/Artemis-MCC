@@ -1,11 +1,13 @@
 export module DevTools.Viewer.Theater.Type;
 
+import Common.Math.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Runtime.Theater.Type;
 import std;
 
 namespace
 {
+    using Common::Math::Type::Vec3;
     using Blam::Layout::Pose::Type::PoseBlock;
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Runtime::Theater::Type::Run::RunBlock;
@@ -116,6 +118,8 @@ export namespace DevTools::Viewer::Theater::Type
         std::string MapVariantName{};
         // The name is the one of the game: when no run has it, the load shows every run (ShouldDropGameVariant).
         bool IsMapVariantFromGame{ false };
+        // The map of the match that runs, 0 when it is not known. A film of another map is not loaded: its objects would be others.
+        std::uint32_t MapId{ 0 };
     };
 
     enum class TheaterLoadState : std::uint8_t
@@ -160,6 +164,29 @@ export namespace DevTools::Viewer::Theater::Type
         std::string MapVariantName{};
         std::uint32_t FirstTick{ 0 };
         std::uint32_t LastTick{ 0 };
+    };
+
+    // The players of a match at a sample of its .gmatch, by the handle of the player: those alive and on foot, whose position is the root of their biped.
+    struct FilmProbe
+    {
+        std::uint32_t Tick{ 0 };
+        std::vector<std::pair<std::uint32_t, Vec3>> Bodies{};
+    };
+
+    // Which match of which files a film is.
+    struct FilmMatch
+    {
+        std::uint32_t Pid{ 0 };
+        std::uint32_t MatchId{ 0 };
+    };
+
+    // Where the poses of a film are, or in Reason why it cannot be played.
+    struct FilmRuns
+    {
+        std::string Reason{};
+        TheaterFilm Film{};
+        // A run for each player and, last, the one of what is of nobody (RunScope).
+        std::vector<RunLocation> Runs{};
     };
 
     // What a load found: the counts of the index, the files and the filter, and the runs.

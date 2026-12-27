@@ -892,6 +892,9 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Look{ k_NoLook };
         // AN.3e: the object of the scene of the Animator this is, 0 for any other. Without nodes it is not drawn.
         std::uint32_t Prop{ 0 };
+        // BOT3 A2: an object of a film that no player has (a vehicle, a weapon on the ground, a crate, a flag). The map has few of each model or none, so its
+        // datum is also taken from an object the camera does not see (LooseObject). It is drawn alone, whole and in every frame.
+        bool IsLoose{ false };
     };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
@@ -1054,6 +1057,11 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::string_view k_SavedDatumFile{ "GhostObjectDatums.bin" };
     inline constexpr std::uint32_t k_SavedDatumMagic{ 0x54444741 };
     inline constexpr std::uint32_t k_SavedDatumVersion{ 1 };
+    // The most datums of that file. An older version does not read one with more, and writes its own over it.
+    inline constexpr std::size_t k_MaxSavedDatums{ 64 };
+
+    // The file of the datums of the loose objects of a film (GhostObject::IsLoose), with the same layout and at most k_MaxEntryTemplates.
+    inline constexpr std::string_view k_LooseDatumFile{ "GhostLooseDatums.bin" };
 
     // AN.1: the look of a player kept with a name: a copy of the datum of its biped, with its armor (the regions), its visor and its change colors.
     struct GhostLook
@@ -1222,7 +1230,8 @@ export namespace Engine::Render::DrawCapture::Type
     };
 
     // The most models the theater keeps a template of, and the most the panel lists of the models a ghost needs that have none yet.
-    inline constexpr std::size_t k_MaxEntryTemplates{ 64 };
+    // note: The players of a match are a few, the objects of a film any of the palette of Forge.
+    inline constexpr std::size_t k_MaxEntryTemplates{ 256 };
     inline constexpr std::size_t k_MaxListedModels{ 8 };
 
     // The radius in world units of the sphere around the root of a ghost object it is culled with.
@@ -1267,13 +1276,26 @@ export namespace Engine::Render::DrawCapture::Type
         std::optional<std::uint32_t> Frame{};
     };
 
-    // The copy of the datum of an object of one render model, taken once from a visible entry of the game, which every ghost object of that model is built
-    // from: the model of the entry (the index of its mode tag), the datum and its header in the table of objects.
+    // The copy of the datum of an object of one render model, taken once from a visible entry of the game (or, for the loose objects of a film, from the table of
+    // objects), which every ghost object of that model is built from: the model of the entry (the index of its mode tag), the datum and its header in the table of objects.
     struct EntryTemplate
     {
         std::uint16_t Model{ 0 };
         std::vector<std::uint8_t> Datum{};
         ObjectHeader DatumHeader{};
+    };
+
+    // The frames between two looks at the table of objects for the models of the loose objects of a film (GhostObject::IsLoose). An object gives its datum when two
+    // looks in a row find it, so one the game is making or taking away does not.
+    inline constexpr std::uint32_t k_LooseLookFrames{ 30 };
+
+    // An object of the table of the game, by its definition.
+    struct LooseObject
+    {
+        std::uint32_t Definition{ 0 };
+        std::uint32_t Handle{ 0 };
+
+        friend auto operator==(const LooseObject&, const LooseObject&) -> bool = default;
     };
 
     // Why a definition of the theater has no template yet.
@@ -1514,6 +1536,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t SkinsRefused{ 0 };
         const EntryTemplate* Template{ nullptr };
         TheaterModelState State{ TheaterModelState::Unresolved };
+        // A loose object of a film is of it (GhostObject::IsLoose).
+        bool IsLoose{ false };
     };
 
     // What the last count of the ghost objects found, for the panel: the ghosts and their objects, the objects with no render model or no template in this match,

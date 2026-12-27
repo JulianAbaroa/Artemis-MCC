@@ -35,6 +35,10 @@ export namespace Engine::Match::System
         // note: Reads the folder. Called on a user action, not every frame.
         auto ListConfigs() const -> std::vector<std::string>;
 
+        // return: The map of each recorded configuration, by the name of the configuration. One that cannot be read is left out.
+        // note: Reads every file: a user action, never the game thread.
+        auto ListConfigMaps() const -> std::vector<Engine::Match::Type::ConfigMap>;
+
         // return: A name for a new configuration made from free text (the name of a map variant): the characters the rule does not allow
         // are dropped, repeated spaces become one and a final space or dot goes, cut to the longest name. Empty if nothing is left.
         // note: The result passes GetNameProblem unless it is a device name.
