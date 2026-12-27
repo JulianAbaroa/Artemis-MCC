@@ -65,11 +65,21 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr float k_MinCopySpacing{ 0.1f };
     inline constexpr float k_MaxCopySpacing{ 20.0f };
 
+    // A speed of a film to measure (BOT6).
+    struct TheaterSpeedStep
+    {
+        float Speed{ 1.0f };
+        // TheaterControls::VideoRate of the step.
+        std::uint32_t VideoRate{ 0 };
+    };
+
     // The automatic measurement of the test of performance (GR0 R0): each ghost count in turn, the copies set for it, a time to settle (the ghosts are made and
     // the window of the times in progress passes) and a time measured. Its marks go to the log with the times of the ghosts, so nothing is noted by hand.
+    // With speeds it measures a film at each of them instead (BOT6), every one from the start of the film, and leaves the copies alone.
     struct TheaterMeasurement
     {
         std::vector<std::uint32_t> Ghosts{};
+        std::vector<TheaterSpeedStep> Speeds{};
         double SettleSeconds{ 3.0 };
         double HoldSeconds{ 8.0 };
         // A word of the user written with the marks, such as near or far.
@@ -83,7 +93,7 @@ export namespace DevTools::Viewer::Theater::Type
         Finished
     };
 
-    // Where a measurement is at a time since it started: the step (index in TheaterMeasurement::Ghosts) and its phase.
+    // Where a measurement is at a time since it started: the step (index in TheaterMeasurement::Speeds, or in Ghosts without them) and its phase.
     struct MeasurementPoint
     {
         std::size_t Step{ 0 };
@@ -93,6 +103,16 @@ export namespace DevTools::Viewer::Theater::Type
     // The slowest and the fastest speed of the player.
     inline constexpr float k_MinSpeed{ 0.1f };
     inline constexpr float k_MaxSpeed{ 8.0f };
+    // The fastest one of a film, whose match goes by in about a minute of video.
+    inline constexpr float k_MaxFilmSpeed{ 80.0f };
+
+    // The images per second of the video a film is recorded for frame by frame (TheaterControls::VideoRate).
+    inline constexpr std::uint32_t k_VideoRate{ 60 };
+
+    // Frame by frame, the longest an image of the game waits for its ghosts, and how often it asks for them meanwhile. Shorter than k_TickGapSeconds, so a wait does
+    // not pass for a game that stopped.
+    inline constexpr std::chrono::milliseconds k_FrameWait{ 250 };
+    inline constexpr std::chrono::milliseconds k_FrameWaitSlice{ 2 };
 
     // The folder of the poses inside the Artemis folder of LOCALAPPDATA, where the recorder writes (DA0426).
 
@@ -249,6 +269,9 @@ export namespace DevTools::Viewer::Theater::Type
     {
         bool IsPaused{ false };
         float Speed{ 1.0f };
+        // Of a film only: the images per second of the video it is recorded for, frame by frame. Each image of the game then moves the clock by one of the video, however
+        // long it took, and waits for its ghosts, so the speed of the video does not depend on the one of the game. 0: the clock goes with the real time.
+        std::uint32_t VideoRate{ 0 };
         // Starts again at the end of the longest run.
         bool IsLoop{ true };
         // The ghosts are drawn as engine objects. Off, none is drawn.
@@ -358,6 +381,18 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsGameTicking{ false };
         std::uint64_t Frames{ 0 };
         bool IsWaiting{ false };
+    };
+
+    // What the render thread counted since the start of the theater, for the measurement of the speeds of a film.
+    struct FrameTally
+    {
+        std::uint64_t Frames{ 0 };
+        // The frames with ghosts that were not in the one before, and the ones that waited for theirs (k_FrameWait) and how long in all.
+        std::uint64_t NewFrames{ 0 };
+        std::uint64_t Waits{ 0 };
+        double WaitSeconds{ 0.0 };
+        // The longest time between two frames since a step was measured.
+        double WorstSeconds{ 0.0 };
     };
 
     // One frame of the game, for the pace of the theater: the time since the one before, the clock of the ghosts it shows, whether they are new, and whether some

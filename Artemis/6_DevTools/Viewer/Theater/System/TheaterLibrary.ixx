@@ -83,6 +83,9 @@ export namespace DevTools::Viewer::Theater::System
     // return: The ghost counts written in the text, separated by spaces or commas, in their order. A word that is not a number above 0 is left out.
     auto ParseGhostCounts(std::string_view text) -> std::vector<std::uint32_t>;
 
+    // return: How many steps the measurement has: its speeds, or its ghost counts without them.
+    auto CountSteps(const Type::TheaterMeasurement& measurement) -> std::size_t;
+
     // return: The step and phase of the measurement at the seconds since it started: each step settles SettleSeconds, then is measured HoldSeconds. Finished
     // (with the step past the last) once every step is over, at once when it has no step.
     auto MeasurementAt(const Type::TheaterMeasurement& measurement, double seconds) -> Type::MeasurementPoint;

@@ -101,6 +101,21 @@ def test_the_makes_of_the_theater_are_read_into_their_step(tmp_path, capsys):
     assert "Artemis at Present 0.8 + game 3.5. The theater made the ghosts on a thread of its own, 1.20 ms each in 30 of 60 frames." in printed
 
 
+def test_the_speeds_of_a_film_are_read_and_printed(tmp_path, capsys):
+    log = tmp_path / "Artemis.txt"
+    log.write_text("\n".join((
+        "2026-12-27 10:00:00 [TheaterService] INFO: Measurement of speeds started: 2 steps, 17 runs, settle 3.0 s, hold 8.0 s.",
+        "2026-12-27 10:00:11 [TheaterService] INFO: Speed step 1 of 2, x50 live: 430 frames in 8.01 s, 53.7 per second, worst 41.0 ms; 402 with new ghosts; the film went 371.2 s, "
+        "x46.34 in the video; 0 frames waited 0.0 ms in all; 61.3 blocks read per second; 1.10 ms to make the ghosts; 900 MB of poses.",
+        "2026-12-27 10:00:22 [TheaterService] INFO: Speed step 2 of 2, x50 at 60 images per second of video: 420 frames in 8.00 s, 52.5 per second, worst 43.0 ms; 420 with new ghosts; "
+        "the film went 350.0 s, x50.00 in the video; 12 frames waited 88.0 ms in all; 60.0 blocks read per second; 1.10 ms to make the ghosts; 900 MB of poses.")), encoding="utf-8")
+    speeds = read_timings.read_speeds(str(log))
+    assert [line["name"] for line in speeds] == ["x50 live", "x50 at 60 images per second of video"]
+    assert speeds[0]["video"] == "46.34" and speeds[1]["waits"] == "12"
+    read_timings.print_speeds(speeds)
+    assert "x50.00" in capsys.readouterr().out
+
+
 def test_cpu_line_reads_the_objects_out_of_view_and_the_line_without_them():
     new = read_timings.CPU.search(CPU_PREFIX.replace("2 far objects reused, ", "2 far objects reused, 700 out of view left unbuilt, ") + ".")
     assert new is not None and float(new["unseen"]) == 700 and float(new["datums"]) == 1.0

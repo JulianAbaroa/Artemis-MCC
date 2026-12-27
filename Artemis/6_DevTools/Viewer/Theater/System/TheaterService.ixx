@@ -52,6 +52,7 @@ export namespace DevTools::Viewer::Theater::System
         using TheaterPlayback = DevTools::Viewer::Theater::Type::TheaterPlayback;
         using PaceSample = DevTools::Viewer::Theater::Type::PaceSample;
         using PlayerFrame = DevTools::Viewer::Theater::Type::PlayerFrame;
+        using FrameTally = DevTools::Viewer::Theater::Type::FrameTally;
         using TheaterShownClock = DevTools::Viewer::Theater::Type::TheaterShownClock;
         using TheaterFilm = DevTools::Viewer::Theater::Type::TheaterFilm;
         using TheaterFilmTick = DevTools::Viewer::Theater::Type::TheaterFilmTick;
@@ -74,7 +75,8 @@ export namespace DevTools::Viewer::Theater::System
         TheaterService(const TheaterService&) = delete;
         auto operator=(const TheaterService&) -> TheaterService& = delete;
 
-        // Notes whether the game ticks and leaves the frame to the thread of the player, which it starts once a load is asked. Never waits for its work.
+        // Notes whether the game ticks and leaves the frame to the thread of the player, which it starts once a load is asked. It never waits for its work, but for a film
+        // that plays frame by frame (TheaterControls::VideoRate), whose image waits for its ghosts up to k_FrameWait.
         // param isLoggingTimings: Write to the log once a second how even the ghosts move (TheaterPace), with 'Log timings' of the Viewer.
         auto OnFrame(bool isLoggingTimings = false) noexcept -> void;
 
@@ -121,6 +123,11 @@ export namespace DevTools::Viewer::Theater::System
         PlayerFrame m_Frame{};
         std::deque<GhostFrame> m_Ready{};
         bool m_IsClearDue{ false };
+        // Under the same mutex: a film plays frame by frame and has a next step to show, so an image without ghosts ready waits for them (AwaitStep), and what the render
+        // thread counted.
+        bool m_IsStepDue{ false };
+        FrameTally m_Tally{};
+        std::condition_variable_any m_ReadyWake{};
         // Under the same mutex: the seconds of the ghosts shown, the clock of the player after its last Step, and whether that Step had the ghosts on.
         std::optional<double> m_ShownSeconds{};
         // The seconds of the ghosts in the image of the last OnFrame: the ones shown before it gave the next.
@@ -187,16 +194,21 @@ export namespace DevTools::Viewer::Theater::System
         float m_BlocksPerSecond{ 0.0f };
         std::size_t m_LoggedErrors{ 0 };
 
-        // The measurement of the test of performance in progress (GR0 R0): what was asked, when it started, the step and phase last seen, and the copies to put
-        // back when it ends.
+        // The measurement of the test of performance in progress (GR0 R0): what was asked, when it started, the step and phase last seen, and the switches to put
+        // back when it ends (the copies, or the ones of the clock when it measures speeds).
         std::optional<TheaterMeasurement> m_Measurement{};
         std::chrono::steady_clock::time_point m_MeasurementStart{};
         std::optional<MeasurementPoint> m_MeasurementPoint{};
-        std::uint32_t m_CopiesBeforeMeasurement{ 1 };
+        TheaterControls m_ControlsBeforeMeasurement{};
         // While a step is measured: its frames of the game, and the makes and their time counted when the step started.
         std::uint64_t m_MeasuredFrames{ 0 };
         std::uint64_t m_MeasuredMakesStart{ 0 };
         std::uint64_t m_MeasuredNanosecondsStart{ 0 };
+        // While a speed is measured: when it started, what the render thread and the workers had counted then, and the seconds of the film played since.
+        std::chrono::steady_clock::time_point m_MeasuredAt{};
+        FrameTally m_MeasuredTally{};
+        std::uint64_t m_MeasuredBlocksStart{ 0 };
+        double m_MeasuredFilmSeconds{ 0.0 };
 
         std::atomic<bool> m_IsLoading{ false };
         std::mutex m_LoadedMutex{};
@@ -226,6 +238,13 @@ export namespace DevTools::Viewer::Theater::System
         // Makes the ghosts of m_Instants with their copies and leaves them for the render thread to show.
         // note: Only in the Step that built m_Instants.
         auto MakeGhosts(std::uint32_t copies, float spacing) -> void;
+
+        // Waits for the ghosts of the image of a film that plays frame by frame, asking the player for them again meanwhile: the poses they need may still be on their way.
+        // return: The ghosts, or none when they did not come within k_FrameWait or nothing is due any more. Render thread.
+        auto AwaitStep() -> std::optional<GhostFrame>;
+
+        // Notes whether an image without ghosts ready is to wait for them.
+        auto SetStepDue(bool isDue) -> void;
 
         // Shows the next ghosts made, if any, after taking away the ones shown when that was asked. Render thread.
         auto ShowNext(std::optional<GhostFrame> next, bool isClearDue) -> void;
@@ -257,7 +276,13 @@ export namespace DevTools::Viewer::Theater::System
         // with the times of the ghosts.
         auto StepMeasurement(std::chrono::steady_clock::time_point now, TheaterControls& controls) -> void;
 
-        // Ends the measurement in progress, logs why and puts the copies back.
+        // Sets the speed of a step of a measurement of speeds and takes the film to its start.
+        auto BeginSpeedStep(std::size_t step, TheaterControls& controls) -> void;
+
+        // Writes what a speed gave: the frames of the game, how far the film went in the video, and what it waited for.
+        auto LogSpeedStep(std::chrono::steady_clock::time_point now, double makeMilliseconds) -> void;
+
+        // Ends the measurement in progress, logs why and puts the switches back.
         auto EndMeasurement(std::string_view why, TheaterControls& controls) -> void;
     };
 }

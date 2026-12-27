@@ -698,6 +698,11 @@ TEST(TheaterLibraryTests, AMeasurementSettlesThenMeasuresEachStep)
 
     EXPECT_EQ(MeasurementAt(measurement, 10.5).Phase, MeasurementPhase::Finished);
     EXPECT_EQ(MeasurementAt(TheaterMeasurement{}, 0.0).Phase, MeasurementPhase::Finished);
+
+    // With speeds the steps are theirs.
+    const TheaterMeasurement speeds{ .Ghosts = { 512 }, .Speeds = { {}, {}, {} }, .SettleSeconds = 2.0, .HoldSeconds = 3.0 };
+    EXPECT_EQ(MeasurementAt(speeds, 12.5).Step, 2u);
+    EXPECT_EQ(MeasurementAt(speeds, 15.0).Phase, MeasurementPhase::Finished);
 }
 
 // TL1: the poses are not read at load but in windows of blocks while the runs play. Real .gpose files are written to a temporary folder.

@@ -736,10 +736,15 @@ namespace DevTools::Viewer::Theater::System
         return counts;
     }
 
+    auto CountSteps(const TheaterMeasurement& measurement) -> std::size_t
+    {
+        return measurement.Speeds.empty() ? measurement.Ghosts.size() : measurement.Speeds.size();
+    }
+
     auto MeasurementAt(const TheaterMeasurement& measurement, double seconds) -> MeasurementPoint
     {
         const double stepSeconds{ measurement.SettleSeconds + measurement.HoldSeconds };
-        const std::size_t steps{ measurement.Ghosts.size() };
+        const std::size_t steps{ CountSteps(measurement) };
         if (steps == 0 || stepSeconds <= 0.0 || seconds >= stepSeconds * static_cast<double>(steps)) return MeasurementPoint{ .Step = steps, .Phase = MeasurementPhase::Finished };
 
         const double clamped{ (std::max)(seconds, 0.0) };

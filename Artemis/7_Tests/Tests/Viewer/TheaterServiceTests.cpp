@@ -62,6 +62,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using Tests::Support::Theater::SceneBlocks;
     using Tests::Support::Theater::SceneIndex;
@@ -790,6 +791,24 @@ TEST(TheaterServiceTests, AMeasurementRunsItsStepsAndPutsTheCopiesBack)
     EXPECT_EQ(stage.m_Sink.CountOf("Measurement step 1 of 2: the theater made the ghosts"), 1u);
     EXPECT_EQ(stage.m_Sink.CountOf("Measurement step 2 of 2: the theater made the ghosts"), 1u);
     EXPECT_EQ(stage.m_Sink.CountOf("made the ghosts 0 times"), 0u);
+}
+
+TEST(TheaterServiceTests, ATrainingNeverGoesFrameByFrameNorAtTheSpeedOfAFilm)
+{
+    Stage stage{};
+    // One image per second of video would move the clock a second with each, eight at the fastest.
+    stage.Set(TheaterControls{ .Speed = 50.0f, .VideoRate = 1, .IsLoop = false, .IsRealTime = false });
+    stage.Load();
+    ASSERT_TRUE(stage.Until([&]() { return stage.CountGhosts() > 0 && stage.m_Store.GetPlayback().Seconds > 0.0; }));
+    const double first{ stage.m_Store.GetPlayback().Seconds };
+    const auto start{ std::chrono::steady_clock::now() };
+    for (int frame{ 0 }; frame < 10; ++frame) stage.Frame();
+    const double real{ std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() };
+    // The frames made ahead and the smoothed time go a little past the real time.
+    EXPECT_LT(stage.m_Store.GetPlayback().Seconds - first, 8.0 * (real + 0.2));
+
+    stage.m_Store.RequestMeasurement(TheaterMeasurement{ .Speeds = { TheaterSpeedStep{ .Speed = 20.0f } } });
+    EXPECT_TRUE(stage.Until([&]() { return stage.m_Sink.CountOf("The speeds are measured with a film") == 1; }));
 }
 
 TEST(TheaterServiceTests, AMeasurementAndThePanelDoNotUndoEachOther)

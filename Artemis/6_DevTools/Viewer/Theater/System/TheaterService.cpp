@@ -30,9 +30,11 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterPace;
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
+    using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Theater::Type::WindowStats;
+    using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Run::RunInstant;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
 
@@ -40,8 +42,11 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
     using DevTools::Viewer::Theater::Type::k_AdoptBudget;
     using DevTools::Viewer::Theater::Type::k_FramesAhead;
+    using DevTools::Viewer::Theater::Type::k_FrameWait;
+    using DevTools::Viewer::Theater::Type::k_FrameWaitSlice;
     using DevTools::Viewer::Theater::Type::k_LookaheadSeconds;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
+    using DevTools::Viewer::Theater::Type::k_MaxFilmSpeed;
     using DevTools::Viewer::Theater::Type::k_PlanStepSeconds;
     using DevTools::Viewer::Theater::Type::k_ReadAheadSeconds;
     using DevTools::Viewer::Theater::Type::k_SmoothFrames;
@@ -63,6 +68,14 @@ namespace
 
     // The seconds between two takes of the rate of decoded blocks.
     constexpr double k_RateSeconds{ 1.0 };
+
+    constexpr double k_BytesPerMegabyte{ 1048576.0 };
+
+    // return: The name of a speed in the log.
+    auto NameOfSpeed(const TheaterSpeedStep& step) -> std::string
+    {
+        return step.VideoRate == 0 ? std::format("x{:.0f} live", step.Speed) : std::format("x{:.0f} at {} images per second of video", step.Speed, step.VideoRate);
+    }
 }
 
 namespace DevTools::Viewer::Theater::System
@@ -78,9 +91,10 @@ namespace DevTools::Viewer::Theater::System
             // A game that never loads a theater never pays for a thread.
             if (!m_Player.joinable() && !m_TheaterStore.HasLoadRequest()) return;
 
+            const double lastSeconds{ m_LastFrame ? std::chrono::duration<double>(now - *m_LastFrame).count() : 0.0 };
             if (m_LastFrame)
             {
-                m_FrameTimes.push_back((std::min)(std::chrono::duration<double>(now - *m_LastFrame).count(), k_MaxFrameSeconds));
+                m_FrameTimes.push_back((std::min)(lastSeconds, k_MaxFrameSeconds));
                 if (m_FrameTimes.size() > k_SmoothFrames) m_FrameTimes.pop_front();
             }
             m_LastFrame = now;
@@ -89,6 +103,7 @@ namespace DevTools::Viewer::Theater::System
 
             std::optional<GhostFrame> next{};
             bool isClearDue{ false };
+            bool isAwaited{ false };
             {
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 isClearDue = std::exchange(m_IsClearDue, false);
@@ -100,6 +115,11 @@ namespace DevTools::Viewer::Theater::System
                     m_Ready.pop_front();
                     m_ShownSeconds = next->Seconds;
                 }
+                else isAwaited = m_IsStepDue && isGameTicking;
+
+                m_Tally.WorstSeconds = (std::max)(m_Tally.WorstSeconds, lastSeconds);
+                ++m_Tally.Frames;
+                if (next) ++m_Tally.NewFrames;
 
                 m_Frame.Now = now;
                 m_Frame.Seconds = seconds;
@@ -109,6 +129,8 @@ namespace DevTools::Viewer::Theater::System
             }
 
             if (!m_Player.joinable()) m_Player = std::jthread{ [this](std::stop_token stop) { this->Play(stop); } };
+
+            if (isAwaited) next = this->AwaitStep();
 
             this->ShowNext(std::move(next), isClearDue);
             if (isLoggingTimings) this->LogPace(now);
@@ -196,6 +218,7 @@ namespace DevTools::Viewer::Theater::System
             {
                 try
                 {
+                    this->SetStepDue(false);
                     this->ShowGhosts(false);
                     if (!m_IsFailed) m_Log.Message("[TheaterService] ERROR: The frame of the theater failed. The ghosts are turned off.");
                     m_IsFailed = true;
@@ -247,6 +270,7 @@ namespace DevTools::Viewer::Theater::System
                 TheaterControls controls{ m_TheaterStore.GetControls() };
                 this->EndMeasurement("stopped, no runs are loaded", controls);
             }
+            this->SetStepDue(false);
             this->ShowGhosts(false);
             return false;
         }
@@ -271,14 +295,24 @@ namespace DevTools::Viewer::Theater::System
         }
 
         m_Clock.IsPaused = controls.IsPaused;
-        m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(k_MaxSpeed));
+        const bool isFilm{ m_Library->Summary.Film.has_value() };
+        m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(isFilm ? k_MaxFilmSpeed : k_MaxSpeed));
+
+        // Frame by frame every step is one image of the video, whatever the game and the player take.
+        const bool isFrameByFrame{ isFilm && controls.VideoRate != 0 };
+        if (isFrameByFrame) realSeconds = 1.0 / static_cast<double>(controls.VideoRate);
+        const auto advance = [&](const TheaterClock& clock, double stepSeconds) -> TheaterClock
+        {
+            TheaterClock moved{ WrapClock(Blam::Runtime::Theater::System::Advance(clock, stepSeconds), length, controls.IsLoop) };
+            if (hold && hold->StopSeconds) moved.Seconds = (std::min)(moved.Seconds, *hold->StopSeconds);
+            return moved;
+        };
 
         // The clock of this frame. It is kept only when every run inside its time holds the blocks of it (below): while a window waits for its poses the clock stays.
         // note: A seek moves the clock while the game waits too, so the ghosts can be placed before the match starts.
-        TheaterClock candidate{ seek ? Blam::Runtime::Theater::System::Seek(m_Clock, *seek) : m_Clock };
+        const double secondsBefore{ m_Clock.Seconds };
         const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
-        candidate = WrapClock(Blam::Runtime::Theater::System::Advance(candidate, step), length, controls.IsLoop);
-        if (hold && hold->StopSeconds) candidate.Seconds = (std::min)(candidate.Seconds, *hold->StopSeconds);
+        const TheaterClock candidate{ advance(seek ? Blam::Runtime::Theater::System::Seek(m_Clock, *seek) : m_Clock, step) };
 
         // The clock goes to a place of its own instead of moving on: it is held there until what it needs to play from there is in memory.
         // note: Other updates are other runs, whose blocks are not in memory yet, so it is one more jump.
@@ -408,7 +442,11 @@ namespace DevTools::Viewer::Theater::System
             m_MadeCopies = controls.Copies;
             m_MadeSpacing = controls.CopySpacing;
         }
-        if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring) m_MeasuredFrames += frame.Frames;
+        if (m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
+        {
+            m_MeasuredFrames += frame.Frames;
+            if (!seek) m_MeasuredFilmSeconds += (std::max)(m_Clock.Seconds - secondsBefore, 0.0);
+        }
 
         const WindowStats stats{ m_Windows.GetStats() };
         if (std::chrono::duration<double>(now - m_RateAt).count() >= k_RateSeconds)
@@ -433,12 +471,14 @@ namespace DevTools::Viewer::Theater::System
         if (m_Measurement && m_MeasurementPoint)
         {
             playback.MeasurementStep = m_MeasurementPoint->Step + 1;
-            playback.MeasurementSteps = m_Measurement->Ghosts.size();
+            playback.MeasurementSteps = CountSteps(*m_Measurement);
             playback.StepPhase = m_MeasurementPoint->Phase;
         }
         m_TheaterStore.PublishPlayback(playback);
 
         this->ShowGhosts(controls.IsShowGhosts);
+        this->SetStepDue(isFrameByFrame && isGameTicking && controls.IsShowGhosts && !m_Clock.IsPaused &&
+            (m_IsWaitingForPoses || advance(m_Clock, realSeconds).Seconds != m_Clock.Seconds));
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
         m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .IsLoop = controls.IsLoop, .IsRealTime = controls.IsRealTime,
@@ -456,9 +496,23 @@ namespace DevTools::Viewer::Theater::System
         if (std::optional<TheaterMeasurement> request{ m_TheaterStore.TakeMeasurementRequest() })
         {
             if (m_Measurement) this->EndMeasurement("replaced by a new one", controls);
-            if (request->Ghosts.empty())
+            const std::size_t count{ CountSteps(*request) };
+            if (count == 0)
             {
                 m_Log.Message("[TheaterService] WARNING: The measurement has no ghost count, it does not start.");
+            }
+            else if (!request->Speeds.empty() && !m_Library->Summary.Film)
+            {
+                m_Log.Message("[TheaterService] WARNING: The speeds are measured with a film, and the runs are of a training. The measurement does not start.");
+            }
+            else if (!request->Speeds.empty())
+            {
+                m_Measurement = std::move(*request);
+                m_MeasurementStart = now;
+                m_MeasurementPoint.reset();
+                m_ControlsBeforeMeasurement = controls;
+                m_Log.Message("[TheaterService] INFO: Measurement of speeds started: {} steps, {} runs, settle {:.1f} s, hold {:.1f} s.", count, m_Library->Runs.size(),
+                    m_Measurement->SettleSeconds, m_Measurement->HoldSeconds);
             }
             else
             {
@@ -468,7 +522,7 @@ namespace DevTools::Viewer::Theater::System
                 m_Measurement = std::move(*request);
                 m_MeasurementStart = now;
                 m_MeasurementPoint.reset();
-                m_CopiesBeforeMeasurement = controls.Copies;
+                m_ControlsBeforeMeasurement = controls;
                 m_Log.Message("[TheaterService] INFO: Measurement started: label '{}', ghost counts {}, {} runs, copy spacing {:.2f} wu, settle {:.1f} s, hold {:.1f} s, "
                     "ghosts {}.", m_Measurement->Label, counts, m_Library->Runs.size(), controls.CopySpacing, m_Measurement->SettleSeconds,
                     m_Measurement->HoldSeconds, controls.IsShowGhosts ? "shown" : "hidden");
@@ -477,7 +531,7 @@ namespace DevTools::Viewer::Theater::System
 
         if (!m_Measurement) return;
 
-        const std::size_t steps{ m_Measurement->Ghosts.size() };
+        const std::size_t steps{ CountSteps(*m_Measurement) };
         const MeasurementPoint point{ MeasurementAt(*m_Measurement, std::chrono::duration<double>(now - m_MeasurementStart).count()) };
         const bool isNewStep{ !m_MeasurementPoint || m_MeasurementPoint->Step != point.Step };
         if (isNewStep && m_MeasurementPoint && m_MeasurementPoint->Phase == MeasurementPhase::Measuring)
@@ -488,6 +542,7 @@ namespace DevTools::Viewer::Theater::System
             const double makeMilliseconds{ makes == 0 ? 0.0 : static_cast<double>(nanoseconds) / 1'000'000.0 / static_cast<double>(makes) };
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {}: the theater made the ghosts {} times in {} frames, {:.2f} ms each, on a thread of its own.",
                 m_MeasurementPoint->Step + 1, steps, makes, m_MeasuredFrames, makeMilliseconds);
+            if (!m_Measurement->Speeds.empty()) this->LogSpeedStep(now, makeMilliseconds);
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} ends.", m_MeasurementPoint->Step + 1, steps);
         }
 
@@ -497,7 +552,8 @@ namespace DevTools::Viewer::Theater::System
             return;
         }
 
-        if (isNewStep)
+        if (isNewStep && !m_Measurement->Speeds.empty()) this->BeginSpeedStep(point.Step, controls);
+        else if (isNewStep)
         {
             const auto runs{ static_cast<std::uint32_t>(m_Library->Runs.size()) };
             const std::uint32_t asked{ m_Measurement->Ghosts[point.Step] };
@@ -511,22 +567,85 @@ namespace DevTools::Viewer::Theater::System
         if (isMeasuringNow)
         {
             m_Log.Message("[TheaterService] INFO: Measurement step {} of {} measured from here: {} ghosts made, label '{}'.", point.Step + 1, steps,
-                m_MadeGhosts, m_Measurement->Label);
+                m_MadeGhosts, m_Measurement->Speeds.empty() ? m_Measurement->Label : NameOfSpeed(m_Measurement->Speeds[point.Step]));
             m_MeasuredFrames = 0;
             m_MeasuredMakesStart = m_Makes;
             m_MeasuredNanosecondsStart = m_MakeNanoseconds;
+            m_MeasuredAt = now;
+            m_MeasuredBlocksStart = m_Windows.GetStats().Decoded;
+            m_MeasuredFilmSeconds = 0.0;
+
+            const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+            m_Tally.WorstSeconds = 0.0;
+            m_MeasuredTally = m_Tally;
         }
 
         m_MeasurementPoint = point;
     }
 
+    auto TheaterService::BeginSpeedStep(std::size_t step, TheaterControls& controls) -> void
+    {
+        const TheaterSpeedStep& asked{ m_Measurement->Speeds[step] };
+        const auto change = [&asked](TheaterControls& each) -> void
+        {
+            each.Speed = asked.Speed;
+            each.VideoRate = asked.VideoRate;
+            each.IsPaused = false;
+            // A film shorter than the step starts again.
+            each.IsLoop = true;
+            each.IsShowGhosts = true;
+        };
+        change(controls);
+        m_TheaterStore.ChangeControls(change);
+        m_TheaterStore.RequestSeek(0.0);
+    }
+
+    auto TheaterService::LogSpeedStep(std::chrono::steady_clock::time_point now, double makeMilliseconds) -> void
+    {
+        FrameTally tally{};
+        {
+            const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+            tally = m_Tally;
+        }
+
+        const TheaterSpeedStep& asked{ m_Measurement->Speeds[m_MeasurementPoint->Step] };
+        const double seconds{ (std::max)(std::chrono::duration<double>(now - m_MeasuredAt).count(), std::numeric_limits<double>::epsilon()) };
+        const std::uint64_t frames{ tally.Frames - m_MeasuredTally.Frames };
+        // What the video has: its images at their rate frame by frame, the real time otherwise.
+        const double videoSeconds{ asked.VideoRate == 0 ? seconds : static_cast<double>((std::max)(frames, std::uint64_t{ 1 })) / static_cast<double>(asked.VideoRate) };
+        m_Log.Message("[TheaterService] INFO: Speed step {} of {}, {}: {} frames in {:.2f} s, {:.1f} per second, worst {:.1f} ms; {} with new ghosts; the film went {:.1f} s, x{:.2f} in the "
+            "video; {} frames waited {:.1f} ms in all; {:.1f} blocks read per second; {:.2f} ms to make the ghosts; {:.0f} MB of poses.", m_MeasurementPoint->Step + 1,
+            CountSteps(*m_Measurement), NameOfSpeed(asked), frames, seconds, static_cast<double>(frames) / seconds, tally.WorstSeconds * k_PaceMilliseconds,
+            tally.NewFrames - m_MeasuredTally.NewFrames, m_MeasuredFilmSeconds, m_MeasuredFilmSeconds / videoSeconds, tally.Waits - m_MeasuredTally.Waits,
+            (tally.WaitSeconds - m_MeasuredTally.WaitSeconds) * k_PaceMilliseconds, static_cast<double>(m_Windows.GetStats().Decoded - m_MeasuredBlocksStart) / seconds, makeMilliseconds,
+            static_cast<double>(m_Windows.HeldBytes()) / k_BytesPerMegabyte);
+    }
+
     auto TheaterService::EndMeasurement(std::string_view why, TheaterControls& controls) -> void
     {
+        if (m_Measurement && !m_Measurement->Speeds.empty())
+        {
+            const auto restore = [this](TheaterControls& each) -> void
+            {
+                each.Speed = m_ControlsBeforeMeasurement.Speed;
+                each.VideoRate = m_ControlsBeforeMeasurement.VideoRate;
+                each.IsPaused = m_ControlsBeforeMeasurement.IsPaused;
+                each.IsLoop = m_ControlsBeforeMeasurement.IsLoop;
+                each.IsShowGhosts = m_ControlsBeforeMeasurement.IsShowGhosts;
+            };
+            restore(controls);
+            m_TheaterStore.ChangeControls(restore);
+            m_Log.Message("[TheaterService] INFO: Measurement {}, the speed is back to x{:.2f}.", why, controls.Speed);
+            m_Measurement.reset();
+            m_MeasurementPoint.reset();
+            return;
+        }
+
         // The copies are back before the log says the measurement ended.
-        controls.Copies = m_CopiesBeforeMeasurement;
+        controls.Copies = m_ControlsBeforeMeasurement.Copies;
         m_TheaterStore.ChangeControls([copies = controls.Copies](TheaterControls& each) { each.Copies = copies; });
         m_Log.Message("[TheaterService] INFO: Measurement {} (label '{}'), copies back to {}.", why, m_Measurement ? m_Measurement->Label : std::string{},
-            m_CopiesBeforeMeasurement);
+            m_ControlsBeforeMeasurement.Copies);
         m_Measurement.reset();
         m_MeasurementPoint.reset();
     }
@@ -551,7 +670,10 @@ namespace DevTools::Viewer::Theater::System
         if (milliseconds < k_PaceMilliseconds) return;
 
         const TheaterControls controls{ m_TheaterStore.GetControls() };
-        const TheaterPace pace{ MeasurePace(m_Pace, static_cast<double>(controls.Speed)) };
+        // Frame by frame the clock goes with the images, not with the time.
+        const double images{ static_cast<double>(m_Pace.size() - 1) * k_PaceMilliseconds / milliseconds };
+        const double speed{ controls.VideoRate == 0 ? controls.Speed : controls.Speed * images / static_cast<double>(controls.VideoRate) };
+        const TheaterPace pace{ MeasurePace(m_Pace, speed) };
         m_Pace.assign(1, sample);
         const std::uint32_t longest{ m_LongestStep.exchange(0, std::memory_order_relaxed) };
         if (playback.Ghosts == 0 || controls.IsPaused) return;
@@ -683,6 +805,38 @@ namespace DevTools::Viewer::Theater::System
         }
     }
 
+    auto TheaterService::AwaitStep() -> std::optional<GhostFrame>
+    {
+        const auto start{ std::chrono::steady_clock::now() };
+        std::unique_lock<std::mutex> lock{ m_FrameMutex };
+        while (m_Ready.empty() && m_IsStepDue && std::chrono::steady_clock::now() - start < k_FrameWait)
+        {
+            m_Frame.Now = std::chrono::steady_clock::now();
+            m_Frame.IsWaiting = true;
+            m_FrameWake.notify_one();
+            m_ReadyWake.wait_for(lock, k_FrameWaitSlice);
+        }
+
+        ++m_Tally.Waits;
+        m_Tally.WaitSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (m_Ready.empty()) return std::nullopt;
+
+        std::optional<GhostFrame> next{ std::move(m_Ready.front()) };
+        m_Ready.pop_front();
+        m_ShownSeconds = next->Seconds;
+        ++m_Tally.NewFrames;
+        return next;
+    }
+
+    auto TheaterService::SetStepDue(bool isDue) -> void
+    {
+        {
+            const std::lock_guard<std::mutex> lock{ m_FrameMutex };
+            m_IsStepDue = isDue;
+        }
+        if (!isDue) m_ReadyWake.notify_all();
+    }
+
     auto TheaterService::ShowNext(std::optional<GhostFrame> next, bool isClearDue) -> void
     {
         if (isClearDue) m_GhostFrameStore.Clear();
@@ -703,6 +857,7 @@ namespace DevTools::Viewer::Theater::System
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 m_Ready.push_back(std::move(frame));
             }
+            m_ReadyWake.notify_all();
             m_IsGhostsShown = true;
             m_IsMade = true;
 

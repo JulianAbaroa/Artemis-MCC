@@ -8,6 +8,8 @@ Everything a measurement needs is written to the log by the mod, so nothing is t
   - The Theater 'Performance test' > 'Measure' goes through a list of ghost counts and marks each step in the log
     ('Measurement started', 'Measurement step N of M measured from here', 'Measurement step N of M ends'), and before the end of a step how many
     times the theater made the ghosts in it and how long each make took (a part of Artemis at Present).
+  - 'Measure film speeds' (BOT6) goes through the speeds of a film and writes a 'Speed step' line with what each one gave: they are printed first, one row
+    per speed. 'video' is the speed the video has: the one asked when nothing was lost.
 
 With marks, the lines of each measured step are averaged (weighted by their frames) and shown with the label, the settings and
 the distances. Without marks (copies changed by hand), consecutive lines with the same ghost count form a run; the first line of
@@ -55,6 +57,9 @@ SETTINGS = re.compile(r"Ghost settings: (?P<settings>.*)\.\s*$")
 STARTED = re.compile(r"Measurement started: label '(?P<label>[^']*)', ghost counts (?P<counts>[\d ]+), (?P<runs>\d+) runs, copy spacing (?P<spacing>[\d.]+) wu")
 MEASURED = re.compile(r"Measurement step (?P<step>\d+) of (?P<steps>\d+) measured from here: (?P<made>\d+) ghosts made, label '(?P<label>[^']*)'")
 MAKES = re.compile(r"Measurement step \d+ of \d+: the theater made the ghosts (?P<makes>\d+) times in (?P<frames>\d+) frames, (?P<make>[\d.]+) ms each(?P<apart>, on a thread of its own)?")
+SPEED = re.compile(r"Speed step (?P<step>\d+) of (?P<steps>\d+), (?P<name>[^:]+): (?P<frames>\d+) frames in (?P<seconds>[\d.]+) s, (?P<fps>[\d.]+) per second, worst (?P<worst>[\d.]+) ms; "
+                   r"(?P<new>\d+) with new ghosts; the film went (?P<film>[\d.]+) s, x(?P<video>[\d.]+) in the video; (?P<waits>\d+) frames waited (?P<waited>[\d.]+) ms in all; "
+                   r"(?P<blocks>[\d.]+) blocks read per second; (?P<make>[\d.]+) ms to make the ghosts; (?P<memory>\d+) MB of poses")
 ENDS = re.compile(r"Measurement step \d+ of \d+ ends\.|Measurement (?:finished|stopped)")
 
 CPU_FIELDS = ("frame", "datums", "engine", "draw", "built", "dropped", "reused", "unseen", "renders", "calls", "nodes", "nodems", "nearest", "median", "farthest", "present",
@@ -164,6 +169,20 @@ def read_log(path: str) -> tuple:
                 if match["thread"]:
                     target.gpu_note = "not on the thread of Present"
     return measured, runs
+
+
+def read_speeds(path: str) -> list:
+    """The 'Speed step' lines of a log, in order."""
+    with open(path, encoding="utf-8", errors="replace") as log:
+        return [match.groupdict() for match in map(SPEED.search, log) if match]
+
+
+def print_speeds(speeds: list) -> None:
+    print(f"{'speed':<38} {'fps':>6} {'worst ms':>8} {'frames':>6} {'new':>6} {'film s':>7} {'video':>7} {'waits':>5} {'wait ms':>8} {'blocks/s':>8} {'make ms':>7} {'MB':>5}")
+    for line in speeds:
+        print(f"{line['name']:<38} {line['fps']:>6} {line['worst']:>8} {line['frames']:>6} {line['new']:>6} {line['film']:>7} {'x' + line['video']:>7} {line['waits']:>5} "
+              f"{line['waited']:>8} {line['blocks']:>8} {line['make']:>7} {line['memory']:>5}")
+    print()
 
 
 def print_steps(steps: list, show_step: bool, parts: int = 40) -> None:
@@ -323,6 +342,10 @@ def main() -> int:
     parser.add_argument("--all", action="store_true", help="every run without marks, not only the longest of each ghost count")
     parser.add_argument("--parts", type=int, default=40, help="parts of the ghosts listed for each step (default 40, 0 none)")
     args = parser.parse_args()
+
+    speeds = read_speeds(args.log)
+    if speeds:
+        print_speeds(speeds)
 
     measured, runs = read_log(args.log)
     if measured:

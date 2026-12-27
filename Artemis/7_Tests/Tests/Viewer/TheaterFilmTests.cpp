@@ -62,6 +62,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterFilm;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
+    using DevTools::Viewer::Theater::Type::TheaterMeasurement;
+    using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
     using Tests::Support::Log::CollectingSink;
     using Tests::Support::Theater::BipedOf;
     using Tests::Support::Theater::PlayerOf;
@@ -75,6 +77,8 @@ namespace
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
+    using DevTools::Viewer::Theater::Type::k_FrameWait;
+    using DevTools::Viewer::Theater::Type::k_VideoRate;
     using Tests::Support::Theater::k_SceneMatch;
     using Tests::Support::Theater::k_ScenePeriod;
     using Tests::Support::Theater::k_ScenePid;
@@ -386,6 +390,198 @@ TEST(TheaterFilmTests, TheTickIsTheOneOfTheGhostsOnScreenAndTheWorldIsLoose)
     EXPECT_TRUE(service.GetFilmTick().has_value());
     store.RequestUnload();
     EXPECT_TRUE(until([&]() { return !service.GetFilmTick().has_value(); }));
+}
+
+namespace
+{
+    // The theater with the film of the tests and a game that ticks.
+    class FilmStage
+    {
+    public:
+        explicit FilmStage(const std::filesystem::path& artemis)
+        {
+            m_Settings.SetAppDataDirectory(artemis.string());
+        }
+
+        CollectingSink m_Sink{};
+        Log m_Log{ m_Sink };
+        SettingsStore m_Settings{};
+        TelemetryStore m_Telemetry{};
+        TheaterStore m_Store{};
+        TheaterWindowStore m_Windows{};
+        GhostFrameStore m_Ghosts{};
+        TheaterService m_Service{ m_Log, m_Settings, m_Telemetry, m_Store, m_Windows, m_Ghosts, Player::WorkerCount() };
+
+        // param isTicking: Whether the game advances.
+        auto Frame(std::chrono::microseconds rest, bool isTicking = true) -> void
+        {
+            if (isTicking) m_Telemetry.m_TotalTicks.fetch_add(1, std::memory_order_relaxed);
+            m_Service.OnFrame();
+            std::this_thread::sleep_for(rest);
+        }
+
+        auto Until(const std::function<bool()>& condition, std::chrono::seconds most = std::chrono::seconds{ 10 }) -> bool
+        {
+            const auto start{ std::chrono::steady_clock::now() };
+            while (!condition())
+            {
+                if (std::chrono::steady_clock::now() - start > most) return false;
+                this->Frame(std::chrono::milliseconds{ 2 });
+            }
+            return true;
+        }
+
+        // return: The clock of the ghosts on screen, or -1.
+        auto Seconds() const -> double
+        {
+            const auto shown{ m_Ghosts.ShareIfNewer(0) };
+            return shown && !shown->Ghosts.empty() ? shown->Seconds : -1.0;
+        }
+    };
+}
+
+TEST(TheaterFilmTests, FrameByFrameEveryImageIsOneOfTheVideoHoweverLongItTakes)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    constexpr float k_Speed{ 4.0f };
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.Speed = k_Speed;
+        each.VideoRate = k_VideoRate;
+        each.IsLoop = false;
+    });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.2; }));
+
+    // Images that come at once and late ones: the film moves the same in all, and none is left without its players.
+    const double step{ k_Speed / static_cast<double>(k_VideoRate) };
+    const double length{ stage.m_Store.GetPlayback().Length };
+    double last{ stage.Seconds() };
+    std::size_t images{ 0 };
+    while (last + step < length)
+    {
+        stage.Frame(std::chrono::milliseconds{ images % 5 == 0 ? 30 : 0 });
+        ASSERT_NEAR(stage.Seconds() - last, step, 1e-6) << "image " << images;
+        last = stage.Seconds();
+        ++images;
+    }
+    EXPECT_GT(images, 60u);
+
+    // At the end there is nothing to wait for.
+    stage.Frame(std::chrono::milliseconds{ 30 });
+    EXPECT_EQ(stage.Seconds(), length);
+    const auto start{ std::chrono::steady_clock::now() };
+    for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::microseconds{ 0 });
+    EXPECT_LT(std::chrono::steady_clock::now() - start, k_FrameWait);
+    EXPECT_TRUE(stage.m_Service.GetFilmTick()->IsOver);
+}
+
+TEST(TheaterFilmTests, FrameByFrameAGameThatStopsIsNotWaitedFor)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    stage.m_Store.ChangeControls([](TheaterControls& each) { each.VideoRate = k_VideoRate; });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.2; }));
+
+    // The ticks may be late up to k_TickGapSeconds. After that the film stands still and the images of the game come as fast as ever.
+    const auto wait{ std::chrono::steady_clock::now() };
+    while (std::chrono::steady_clock::now() - wait < std::chrono::milliseconds{ 800 }) stage.Frame(std::chrono::milliseconds{ 2 }, false);
+    const double stopped{ stage.Seconds() };
+    const auto start{ std::chrono::steady_clock::now() };
+    for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::microseconds{ 0 }, false);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, k_FrameWait);
+    EXPECT_EQ(stage.Seconds(), stopped);
+
+    // And so does an unload in the middle.
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > stopped; }));
+    stage.m_Store.RequestUnload();
+    EXPECT_TRUE(stage.Until([&]() { return stage.Seconds() < 0.0; }));
+}
+
+TEST(TheaterFilmTests, TheSpeedsOfAFilmAreMeasuredAndTheSwitchesGoBack)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.Speed = 2.0f;
+        each.IsLoop = false;
+        each.IsPaused = true;
+    });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() >= 0.0; }));
+
+    stage.m_Store.RequestMeasurement(TheaterMeasurement{ .Speeds = { TheaterSpeedStep{ .Speed = 20.0f }, TheaterSpeedStep{ .Speed = 3.0f, .VideoRate = k_VideoRate } }, .SettleSeconds = 0.2,
+        .HoldSeconds = 0.4 });
+    const auto countOf = [&stage](std::string_view text) -> std::ptrdiff_t
+    {
+        return std::ranges::count_if(stage.m_Sink.m_Messages, [text](const auto& each) { return each.Message.contains(text); });
+    };
+    ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().MeasurementSteps == 2; }));
+    ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().MeasurementSteps == 0; }));
+
+    // note: The thread of the player writes the log, and it wrote the last line before the playback without a measurement.
+    EXPECT_EQ(countOf("Speed step 1 of 2, x20 live:"), 1);
+    EXPECT_EQ(countOf("Speed step 2 of 2, x3 at 60 images per second of video:"), 1);
+
+    // The speed the video has is the one asked, but for the images made ahead at both ends.
+    const auto line{ std::ranges::find_if(stage.m_Sink.m_Messages, [](const auto& each) { return each.Message.contains("Speed step 2 of 2"); }) };
+    ASSERT_NE(line, stage.m_Sink.m_Messages.end());
+    const std::string_view text{ line->Message };
+    const std::size_t place{ text.find(" s, x") + 5 };
+    float speed{ 0.0f };
+    std::from_chars(text.data() + place, text.data() + text.size(), speed);
+    EXPECT_NEAR(speed, 3.0f, 0.3f) << text;
+    const TheaterControls after{ stage.m_Store.GetControls() };
+    EXPECT_EQ(after.Speed, 2.0f);
+    EXPECT_EQ(after.VideoRate, 0u);
+    EXPECT_FALSE(after.IsLoop);
+    EXPECT_TRUE(after.IsPaused);
+}
+
+// The speeds of a video over a film of this PC, read only, with a game of 60 images per second that draws nothing: what the poses alone can give. ARTEMIS_FILM is the
+// name of its .gmatch, or the newest one.
+TEST(DISABLED_TheaterFilmMeasure, TheSpeedsOfAVideo)
+{
+    const auto read = [](const char* name) -> std::string
+    {
+        std::size_t size{ 0 };
+        std::array<char, 512> storage{};
+        return getenv_s(&size, storage.data(), storage.size(), name) == 0 && size != 0 ? std::string{ storage.data() } : std::string{};
+    };
+    const std::filesystem::path artemis{ std::filesystem::path{ read("LOCALAPPDATA") } / "Artemis" };
+    const std::vector<std::filesystem::path> films{ ListFilms(artemis / "Matches", artemis / "Poses") };
+    if (films.empty()) GTEST_SKIP() << "No film with its poses.";
+    const std::string name{ read("ARTEMIS_FILM") };
+
+    FilmStage stage{ artemis };
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = (name.empty() ? films.front() : artemis / "Matches" / name).string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.0; }, std::chrono::seconds{ 60 }));
+
+    TheaterMeasurement measurement{ .SettleSeconds = 2.0, .HoldSeconds = 5.0 };
+    for (const std::uint32_t rate : { 0u, k_VideoRate })
+    {
+        for (const float speed : { 20.0f, 30.0f, 50.0f }) measurement.Speeds.push_back(TheaterSpeedStep{ .Speed = speed, .VideoRate = rate });
+    }
+    stage.m_Store.RequestMeasurement(measurement);
+
+    auto next{ std::chrono::steady_clock::now() };
+    const auto end{ next + std::chrono::seconds{ 60 } };
+    bool isStarted{ false };
+    while (std::chrono::steady_clock::now() < end)
+    {
+        stage.Frame(std::chrono::microseconds{ 0 });
+        const bool isMeasuring{ stage.m_Store.GetPlayback().MeasurementSteps != 0 };
+        if (isStarted && !isMeasuring) break;
+        isStarted = isStarted || isMeasuring;
+        next = (std::max)(next + std::chrono::microseconds{ 16667 }, std::chrono::steady_clock::now());
+        std::this_thread::sleep_until(next);
+    }
+
+    for (const auto& message : stage.m_Sink.m_Messages)
+    {
+        if (message.Message.contains("Speed step")) std::cout << message.Message << "\n";
+    }
 }
 
 // The films this PC has, read only: whether each one finds its poses, how long that takes and what its first block holds. No name of a player is printed.

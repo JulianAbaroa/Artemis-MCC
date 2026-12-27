@@ -58,6 +58,7 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterPlayback;
     using DevTools::Viewer::Theater::Type::UpdateRange;
     using DevTools::Viewer::Theater::Type::TheaterRunInfo;
+    using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
     using DevTools::Viewer::Theater::System::ChooseMapVariant;
     using DevTools::Viewer::Theater::System::ChooseRunsMap;
@@ -99,17 +100,29 @@ namespace
     using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxCopySpacing;
+    using DevTools::Viewer::Theater::Type::k_MaxFilmSpeed;
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinCopySpacing;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
+    using DevTools::Viewer::Theater::Type::k_VideoRate;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
 
     // The bots of a launch: one on the team of the local player, a live spartan the templates of the ghosts are taken from.
     constexpr std::size_t k_TheaterBots{ 1 };
+
+    // The speeds a film is measured at (BOT6): the ones a video needs, with the real time and then frame by frame.
+    constexpr std::array<TheaterSpeedStep, 6> k_FilmSpeedSteps{ {
+        { .Speed = 20.0f },
+        { .Speed = 30.0f },
+        { .Speed = 50.0f },
+        { .Speed = 20.0f, .VideoRate = k_VideoRate },
+        { .Speed = 30.0f, .VideoRate = k_VideoRate },
+        { .Speed = 50.0f, .VideoRate = k_VideoRate },
+    } };
 
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
@@ -609,9 +622,23 @@ namespace DevTools::Workbench::Theater::System
         ImGui::SameLine();
         if (ImGui::Checkbox("Ghosts", &controls.IsShowGhosts)) m_TheaterStore.ChangeControls([&controls](TheaterControls& each) { each.IsShowGhosts = controls.IsShowGhosts; });
         StatusGuiService::ShowTooltip("Off: the runs keep playing and no ghost is drawn. Play turns it on.");
-        if (ImGui::SliderFloat("Speed", &controls.Speed, k_MinSpeed, k_MaxSpeed, "%.2fx"))
+        // A film goes much faster than a training. The speed of a film left for a training reads as the one it plays at.
+        const bool isFilm{ status.Summary.Film.has_value() };
+        const float maxSpeed{ isFilm ? k_MaxFilmSpeed : k_MaxSpeed };
+        controls.Speed = (std::min)(controls.Speed, maxSpeed);
+        if (ImGui::SliderFloat("Speed", &controls.Speed, k_MinSpeed, maxSpeed, "%.2fx", isFilm ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None))
         {
             m_TheaterStore.ChangeControls([&controls](TheaterControls& each) { each.Speed = controls.Speed; });
+        }
+        if (isFilm)
+        {
+            bool isFrameByFrame{ controls.VideoRate != 0 };
+            if (ImGui::Checkbox("Frame by frame", &isFrameByFrame))
+            {
+                m_TheaterStore.ChangeControls([isFrameByFrame](TheaterControls& each) { each.VideoRate = isFrameByFrame ? k_VideoRate : 0; });
+            }
+            StatusGuiService::ShowTooltip("To record a video at 60 images per second: each image of the game moves the film by one image of the video, however long it took, and waits for its "
+                "players. If the game goes slower, the film does too, and no image is lost.");
         }
 
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
@@ -704,6 +731,20 @@ namespace DevTools::Workbench::Theater::System
             ImGui::SeparatorText("Measurement");
             TheaterMeasureInput& measure{ m_TheaterUIStore.GetMeasureInput() };
             const bool isMeasuring{ playback.MeasurementSteps > 0 };
+            if (isFilm && !isMeasuring)
+            {
+                if (ImGui::Button("Measure film speeds"))
+                {
+                    m_EntryInjectionStore.SetLoggingTimings(true);
+                    m_TheaterStore.RequestMeasurement(TheaterMeasurement{
+                        .Speeds = std::vector<TheaterSpeedStep>{ k_FilmSpeedSteps.begin(), k_FilmSpeedSteps.end() },
+                        .SettleSeconds = measure.SettleSeconds,
+                        .HoldSeconds = measure.HoldSeconds,
+                    });
+                }
+                StatusGuiService::ShowTooltip("Plays the start of the film at x20, x30 and x50, first with the real time and then frame by frame, with the camera where it is, and writes "
+                    "to the log what each one gave: read it with python Tools/read_timings.py and the log file. The speed goes back to the one of now.");
+            }
             {
                 const DisabledScope running{ isMeasuring, "Stop the measurement first to change it." };
                 ImGui::InputText("Ghost counts", measure.Ghosts.data(), measure.Ghosts.size());
