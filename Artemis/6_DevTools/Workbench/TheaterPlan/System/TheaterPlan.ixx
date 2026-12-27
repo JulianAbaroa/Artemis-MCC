@@ -1,5 +1,6 @@
 export module DevTools.Workbench.TheaterPlan.System;
 
+import Engine.Base.Preset.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Match.Type;
 import DevTools.Viewer.Theater.Type;
@@ -38,9 +39,16 @@ export namespace DevTools::Workbench::TheaterPlan::System
     auto ShouldStartWithEngine(const Theater::Type::TheaterAutoStartFacts& facts) -> bool;
 
     // return: The hide the theater asks of the engine for the bot of its launch (DA0436), or nothing to leave it as it is. The bot is hidden once the ghosts
-    // are drawn and no ghost biped lacks a template (it stays hidden while that holds, also with no ghost in the frame or no biped between two lives or
+    // are drawn and no ghost biped lacks a template, or on a film once its own model has one (it stays hidden while that holds, also with no ghost in the frame or no biped between two lives or
     // rounds), and shown again when one lacks it or the Play ends. A draw capture under way, or a hide another one asked, is left alone.
     auto DecideBotHide(const Theater::Type::TheaterBotFacts& facts) -> std::optional<Engine::Base::Puppet::Type::ObjectHide>;
+
+    // return: Whether a film is launched with every player an Elite: once for a configuration, when a Play on it lacked the model of a biped, or when a Spartan is
+    // saved and no Elite ever was.
+    auto ShouldLaunchElites(const Theater::Type::TheaterEliteFacts& facts) -> bool;
+
+    // return: The preset that makes every player an Elite (k_ElitesPreset), with a catalog of its only field.
+    auto MakeElitesPreset() -> Engine::Base::Preset::Type::PresetPick;
 
     // return: The recorded configuration a training is launched with, empty for the match the user started: the map variant its runs were recorded on when a
     // configuration has that name, else the one saved for it (none when the saved one is k_RunningMatchConfig).

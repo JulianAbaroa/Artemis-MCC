@@ -5,6 +5,7 @@ import Services.Settings.State;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.MapVariant.System;
 import Engine.Base.MatchSetup.System;
+import Engine.Base.Preset.System;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
 import Engine.Match.State;
@@ -43,6 +44,7 @@ export namespace DevTools::Workbench::Theater::System
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
         using MapVariantService = Engine::Base::MapVariant::System::MapVariantService;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
+        using PresetService = Engine::Base::Preset::System::PresetService;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
@@ -55,6 +57,7 @@ export namespace DevTools::Workbench::Theater::System
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
         using RunsMap = DevTools::Viewer::Theater::Type::RunsMap;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
+        using TheaterEliteNote = DevTools::Workbench::Theater::Type::TheaterEliteNote;
         using TheaterMapNote = DevTools::Workbench::Theater::Type::TheaterMapNote;
         using TheaterPlay = DevTools::Workbench::Theater::Type::TheaterPlay;
         using TheaterRound = DevTools::Workbench::Theater::Type::TheaterRound;
@@ -67,7 +70,7 @@ export namespace DevTools::Workbench::Theater::System
             MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
             TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
             const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-            const BenchUIStore& benchUIStore);
+            const BenchUIStore& benchUIStore, PresetService& presetService);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -98,9 +101,17 @@ export namespace DevTools::Workbench::Theater::System
         MapVariantService& m_MapVariantService;
         const BridgeService& m_BridgeService;
         const BenchUIStore& m_BenchUIStore;
+        PresetService& m_PresetService;
 
         // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
         ObjectHide m_BotHide{};
+        // The definition of the last biped of the bot, for the frames in which it has none.
+        std::uint32_t m_BotDefinition{ 0 };
+
+        // The launch with Elites under way (BOT7 2), and the configurations that had one and the ones that lacked the model of a biped since the game was opened.
+        TheaterEliteNote m_EliteNote{};
+        std::set<std::string> m_EliteTried{};
+        std::set<std::string> m_BipedMissing{};
 
         // The seconds asked for the video, and when it starts while it waits for the panel to be closed.
         float m_VideoSeconds{ k_DefaultVideoSeconds };
@@ -177,6 +188,12 @@ export namespace DevTools::Workbench::Theater::System
         // Notes the round the last map was put in, and lets the map go once its match is destroyed, with or without a Play (DecideMapCleanup).
         auto UpdateMapNote(std::uint64_t engineDestroys) -> void;
 
+        // Takes back the preset of a launch with Elites as soon as its match has it, so no later start does, and its request when the Play ended before.
+        auto UpdateElites() -> void;
+
+        // return: Whether the match of that configuration is launched with Elites (ShouldLaunchElites).
+        auto IsElitesLaunch(const std::string& config) const -> bool;
+
         // Leaves the match and launches the one of the map of a change that failed. Only from its button.
         auto LeaveAndLaunch() -> void;
 
@@ -192,7 +209,7 @@ export namespace DevTools::Workbench::Theater::System
         // return: The round of the last tick. Empty when it has no match.
         auto ReadRound() const -> std::optional<TheaterRound>;
 
-        // Hides the bot of the launch of a Play once the ghost bipeds have a template, and shows it again when one lacks it or the Play ends (DA0436).
+        // Hides the bot of the launch of a Play once the ghost bipeds have a template (on a film, once its own model has one, which it asks the engine for), and shows it again when one lacks it or the Play ends (DA0436).
         auto UpdateBotHide(const TheaterPlay& play) -> void;
 
         // Leaves a failure: the launches are counted again from 0.

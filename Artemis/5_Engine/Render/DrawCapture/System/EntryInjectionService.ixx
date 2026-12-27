@@ -45,6 +45,7 @@ export namespace Engine::Render::DrawCapture::System
         using AOBService = Engine::Base::Memory::System::AOBService;
         using ObjectHeader = Engine::Render::DrawCapture::Type::ObjectHeader;
         using SavedDatum = Engine::Render::DrawCapture::Type::SavedDatum;
+        using WantedBiped = Engine::Render::DrawCapture::Type::WantedBiped;
         using DatumSource = Engine::Render::DrawCapture::Type::DatumSource;
         using GhostObject = Engine::Render::DrawCapture::Type::GhostObject;
         using ActorFrame = Engine::Render::DrawCapture::Type::ActorFrame;
@@ -213,6 +214,13 @@ export namespace Engine::Render::DrawCapture::System
 
         // return: The datums of the bytes of the file, or none when the magic or the version is not the one of k_SavedDatumFile or a datum goes past the end.
         static auto DecodeSavedDatums(std::span<const std::uint8_t> bytes) -> std::optional<std::vector<SavedDatum>>;
+
+        // return: The datums of a file of them, none without the file, or nothing when it does not read (another version or cut).
+        static auto ReadDatumFile(const std::filesystem::path& file) -> std::optional<std::vector<SavedDatum>>;
+
+        // return: The nodes of the render model of each datum saved in the Artemis folder, the ones of the loose objects too. A file that does not read has none.
+        // note: Any thread. It reads the disk: a user action, never every frame.
+        static auto ReadSavedNodeCounts(const std::filesystem::path& storage) -> std::vector<std::uint32_t>;
 
         // return: The palette index of the shared slot for a palette index of a ghost object, taken out of the cache from the offset base: the slot plus the
         // offset of the palette past the base. k_NoPalette for k_NoPalette or a palette before the base.
@@ -430,6 +438,10 @@ export namespace Engine::Render::DrawCapture::System
         // k_LooseLookFrames frames, and nothing without such a model.
         auto CaptureLooseTemplates() -> void;
 
+        // Takes a template of the model of the biped the store asks for from its own datum, k_LooseLookFrames frames after it was asked for, so a biped that has just
+        // been made is whole. A model that has one is left as it is.
+        auto CaptureWantedBiped() -> void;
+
         // Keeps a template, gives it to the models that wait for one and saves its datum.
         auto AddTemplate(std::unique_ptr<EntryTemplate> entryTemplate) -> void;
 
@@ -592,5 +604,9 @@ export namespace Engine::Render::DrawCapture::System
         // The looks a ghost asked for that were not there, said once each.
         std::set<std::uint32_t> m_MissingLooks{};
         std::uint32_t m_SavedDatumUses{ 0 };
+        // The biped asked for, since which frame it waits, and whether its model has a template.
+        WantedBiped m_Wanted{};
+        std::uint32_t m_WantedFrame{ 0 };
+        bool m_IsWantedReady{ false };
     };
 }

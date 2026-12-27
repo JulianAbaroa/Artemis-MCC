@@ -2,6 +2,7 @@ export module DevTools.Workbench.Theater.Type;
 
 import Common.Engine.Type;
 import Engine.Base.MapVariant.Type;
+import Engine.Base.Preset.Type;
 import Engine.Base.Puppet.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
@@ -251,6 +252,8 @@ export namespace DevTools::Workbench::Theater::Type
         std::uint64_t MatchStart{ 0 };
         // The Play launched its match with the bot the templates are taken from (DA0436): only that bot is hidden.
         bool IsBotLaunched{ false };
+        // Its last launch was one with Elites (ShouldLaunchElites).
+        bool IsElites{ false };
         // The recorded configuration the match is launched with, chosen at Play (ChooseMapConfig). Empty: the match the user started.
         std::string Config{};
         // The map the runs are loaded for after a change of map. Empty: the one of the game.
@@ -292,6 +295,8 @@ export namespace DevTools::Workbench::Theater::Type
         // The ghost objects of the last frame and the bipeds among them without a template in this match (EntryInjectionStatus).
         std::uint32_t GhostObjects{ 0 };
         std::uint32_t BipedsWithoutTemplate{ 0 };
+        // On a film, whether the model of the bot itself has a template, which is all a bot can give: the film may have bipeds of another model. Empty for a training.
+        std::optional<bool> IsBotTemplateReady{};
         // The biped of the bot, alive or a corpse, or k_NoHandle.
         std::uint32_t BotBiped{ k_NoHandle };
         // A draw capture is between its frames A and C: the hide of the engine is its own until it ends.
@@ -300,6 +305,33 @@ export namespace DevTools::Workbench::Theater::Type
         Engine::Base::Puppet::Type::ObjectHide Request{};
         Engine::Base::Puppet::Type::ObjectHide Own{};
     };
+
+    // What decides whether a film is launched with every player an Elite (BOT7 2): the bot gives the template of its own model, and the models of the players of a film
+    // are Spartans and Elites.
+    struct TheaterEliteFacts
+    {
+        bool IsFilm{ false };
+        // The game variant of the configuration can be given a species.
+        bool IsMegalo{ false };
+        // This configuration was launched with Elites since the game was opened: once is enough, whatever came of it.
+        bool IsTried{ false };
+        // A Play on this configuration had a biped nothing could be drawn of, with the template of its bot taken.
+        bool IsBipedMissing{ false };
+        // The datums saved on disk have one of a Spartan and one of an Elite, of any map.
+        bool HasSpartan{ false };
+        bool HasElite{ false };
+    };
+
+    // The launch with Elites whose preset is not taken back yet: the number of its request, its configuration, and the preset the engine held before.
+    struct TheaterEliteNote
+    {
+        std::uint64_t Sequence{ 0 };
+        std::string Config{};
+        Engine::Base::Preset::Type::PresetPick Previous{};
+    };
+
+    // The name of the preset of a launch with Elites. The compiler of presets writes no capital letters, so no preset of the user has it.
+    inline constexpr std::string_view k_ElitesPreset{ "Theater Elites" };
 
     // The map saved for a training that launches nothing: the match the user started. A configuration is a file name, which cannot hold < or >, so no
     // configuration has this name.

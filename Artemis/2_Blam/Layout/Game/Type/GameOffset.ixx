@@ -85,6 +85,11 @@ export namespace Blam::Layout::Game::Type::Offset
     constexpr std::uintptr_t k_VariantPowerupDuration{ 0x3B8 };
     constexpr std::size_t k_PowerupCount{ 3 };
 
+    // Species of the players of the game variant (DA0264): the low 3 bits of a byte, read when a biped spawns (A19 5.1), and the value that makes all of them Elites.
+    constexpr std::uintptr_t k_VariantSpecies{ 0x3BC };
+    constexpr std::uint8_t k_VariantSpeciesMask{ 0x07 };
+    constexpr std::uint8_t k_VariantSpeciesElites{ 2 };
+
     // Engine type of the game variant (uint32 at its start) and the one measured: Megalo. Other types have no score getter (A14 5.8).
     constexpr std::uintptr_t k_VariantEngineType{ 0x0 };
     constexpr std::uint32_t k_VariantEngineTypeMegalo{ 2 };

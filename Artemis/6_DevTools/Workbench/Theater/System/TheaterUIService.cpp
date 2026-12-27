@@ -9,11 +9,15 @@ import Common.Semantic.Type;
 import Services.Settings.State;
 import Engine.Base.MapVariant.Type;
 import Engine.Base.MatchSetup.Type;
+import Engine.Base.Preset.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Render.DrawCapture.Type;
+import Engine.Render.DrawCapture.System;
 import Bridge.Transport.Type;
 import Contract.Bridge.Type;
+import Blam.Layout.Game.Type;
 import Blam.Layout.MatchFile.Type;
+import Blam.Runtime.Object.Type;
 import Blam.Runtime.Theater.Type;
 import Perception.Match.Type;
 import Perception.Players.Type;
@@ -37,11 +41,16 @@ namespace
     using Engine::Base::MatchSetup::Type::MatchSetupOutcome;
     using Engine::Base::MatchSetup::Type::MatchSetupResult;
     using Engine::Base::MatchSetup::Type::Roster;
+    using Engine::Base::Preset::Type::PresetPick;
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Render::DrawCapture::Type::DrawCaptureState;
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
+    using Engine::Render::DrawCapture::Type::WantedBiped;
+    using Engine::Render::DrawCapture::System::EntryInjectionService;
     using Bridge::Transport::Type::BridgeStatus;
     using Contract::Bridge::Type::BridgeOwner;
+    using Blam::Layout::Game::Type::VariantPreset::IsMegaloVariant;
+    using Blam::Runtime::Object::Type::Alive::ObjectTable;
     using Perception::Match::Type::MatchStatus;
     using Perception::Players::Type::Player;
     using Perception::Players::Type::Players;
@@ -70,6 +79,8 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
+    using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
+    using DevTools::Workbench::Theater::Type::TheaterEliteNote;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterMapChange;
@@ -93,10 +104,15 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::DescribeTheaterStep;
     using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
+    using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
+    using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
+    using Engine::Base::Preset::Type::k_ConfigurationVariantOffset;
+    using Engine::Render::DrawCapture::Type::k_EliteNodes;
+    using Engine::Render::DrawCapture::Type::k_SpartanNodes;
     using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
     using DevTools::Viewer::Theater::Type::k_MaxCopies;
     using DevTools::Viewer::Theater::Type::k_MaxCopySpacing;
@@ -110,6 +126,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
     using DevTools::Viewer::Theater::Type::k_VideoRate;
+    using DevTools::Workbench::Theater::Type::k_ElitesPreset;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
     using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_RunningMatchConfig;
@@ -156,6 +173,15 @@ namespace
         return k_NoHandle;
     }
 
+    // return: The definition of a live object, 0 without it.
+    auto FindDefinition(const ObjectTable* objects, std::uint32_t handle) -> std::uint32_t
+    {
+        if (!objects || handle == k_NoHandle) return 0;
+
+        const auto found{ objects->find(handle) };
+        return found != objects->end() ? found->second.DatumIndex : 0;
+    }
+
     // return: Whether a draw capture is between its frame A and its frame C, when it hides and shows its own object.
     auto IsCaptureBusy(DrawCaptureState state) -> bool
     {
@@ -194,12 +220,12 @@ namespace DevTools::Workbench::Theater::System
         MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
         TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
         const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-        const BenchUIStore& benchUIStore) :
+        const BenchUIStore& benchUIStore, PresetService& presetService) :
         m_Log(log), m_SettingsStore(settingsStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_EntryInjectionStore(entryInjectionStore), m_DirectorStore(directorStore),
         m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore), m_TickStore(tickStore), m_PuppetRequestStore(puppetRequestStore),
         m_DrawCaptureStore(drawCaptureStore), m_LifecycleStore(lifecycleStore), m_MapVariantService(mapVariantService), m_BridgeService(bridgeService),
-        m_BenchUIStore(benchUIStore)
+        m_BenchUIStore(benchUIStore), m_PresetService(presetService)
     {
     }
 
@@ -213,6 +239,7 @@ namespace DevTools::Workbench::Theater::System
 
         // note: First and without a Play too: the map of the theater never reaches the next match (DA0544).
         this->UpdateMapNote(engineDestroys);
+        this->UpdateElites();
 
         // note: Before the step of this frame, so a Play that ended in the last one shows the bot again.
         this->UpdateBotHide(m_TheaterUIStore.GetPlay());
@@ -561,6 +588,12 @@ namespace DevTools::Workbench::Theater::System
         const std::string_view step{ DescribeTheaterStep(decision.Step) };
         ImGui::SameLine();
         ImGui::TextDisabled("%.*s", static_cast<int>(step.size()), step.data());
+
+        if (play.IsElites) ImGui::TextDisabled("this match has Elites, once, to take their model");
+        else if (m_BipedMissing.contains(play.Config) && !m_EliteTried.contains(play.Config))
+        {
+            ImGui::TextWrapped("A player of the film has no model here yet. Leave the match and press Play again: it starts once with Elites and takes it.");
+        }
 
         if (play.Change && decision.Step != TheaterStep::Failed)
         {
@@ -1142,6 +1175,56 @@ namespace DevTools::Workbench::Theater::System
         if (cleanup.IsForget) m_MapNote = TheaterMapNote{};
     }
 
+    auto TheaterUIService::UpdateElites() -> void
+    {
+        if (m_EliteNote.Sequence == 0) return;
+
+        if (m_MatchSetupService.GetPendingSequence() == m_EliteNote.Sequence)
+        {
+            // note: The start may take it at this very moment, so the next frame looks at what became of it.
+            if (!m_TheaterUIStore.GetPlay().IsRequested) m_MatchSetupService.Withdraw(m_EliteNote.Sequence);
+            return;
+        }
+
+        // note: In this order: a request the start took stays without a result until its preset is the active one.
+        const MatchSetupResult result{ m_MatchSetupService.GetResult() };
+        const bool isActive{ m_PresetService.GetActiveName() == k_ElitesPreset };
+        const bool isOwnResult{ result.Sequence == m_EliteNote.Sequence };
+        if (!isActive && isOwnResult && result.Outcome == MatchSetupOutcome::Pending) return;
+
+        if (isActive)
+        {
+            // note: The match keeps what its start wrote, and every later start has the preset of before.
+            m_PresetService.Adopt(m_EliteNote.Previous);
+            m_Log.Message("[TheaterUIService] INFO: The match of {} started with Elites, the next ones do not.", m_EliteNote.Config);
+        }
+
+        if (isActive || (isOwnResult && result.Outcome == MatchSetupOutcome::Rejected)) m_EliteTried.insert(m_EliteNote.Config);
+        m_EliteNote = TheaterEliteNote{};
+    }
+
+    auto TheaterUIService::IsElitesLaunch(const std::string& config) const -> bool
+    {
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
+        TheaterEliteFacts facts{ .IsFilm = chosen && IsMatchFile(chosen->IndexPath), .IsTried = m_EliteTried.contains(config), .IsBipedMissing = m_BipedMissing.contains(config) };
+        if (!facts.IsFilm || facts.IsTried) return false;
+
+        const std::vector<std::byte> bytes{ m_MatchConfigService.ReadConfigBytes(config) };
+        if (bytes.size() > k_ConfigurationVariantOffset)
+        {
+            facts.IsMegalo = IsMegaloVariant(std::span{ reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size() }.subspan(k_ConfigurationVariantOffset));
+        }
+
+        if (const std::string storage{ m_SettingsStore.GetAppDataDirectory() }; !storage.empty())
+        {
+            const std::vector<std::uint32_t> nodes{ EntryInjectionService::ReadSavedNodeCounts(storage) };
+            facts.HasSpartan = std::ranges::contains(nodes, k_SpartanNodes);
+            facts.HasElite = std::ranges::contains(nodes, k_EliteNodes);
+        }
+
+        return ShouldLaunchElites(facts);
+    }
+
     auto TheaterUIService::LeaveAndLaunch() -> void
     {
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
@@ -1189,6 +1272,14 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::UpdateBotHide(const TheaterPlay& play) -> void
     {
+        // On a film the bot gives the template of its own model, whether the film has it or not, so the bot does not wait for the models it cannot give.
+        const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), m_TheaterUIStore.GetTraining()) };
+        const bool isFilmBot{ play.IsRequested && play.IsBotLaunched && chosen && IsMatchFile(chosen->IndexPath) };
+        if (!isFilmBot && m_BotDefinition != 0)
+        {
+            m_EntryInjectionStore.SetWantedBiped(WantedBiped{});
+            m_BotDefinition = 0;
+        }
         if (!play.IsBotLaunched && !m_BotHide.IsHidden) return;
 
         // note: The hides end with the match (the hook goes and the request is cleared), and the next bot is not hidden for the one of before.
@@ -1198,13 +1289,30 @@ namespace DevTools::Workbench::Theater::System
 
         const EntryInjectionStatus ghosts{ m_EntryInjectionStore.GetStatus() };
         const auto tick{ m_TickStore.Acquire() };
+        const std::uint32_t biped{ FindBotBiped(tick ? tick->Players.get() : nullptr) };
+
+        std::optional<bool> isBotTemplateReady{};
+        if (isFilmBot)
+        {
+            if (const std::uint32_t definition{ FindDefinition(tick ? tick->ObjectTable.get() : nullptr, biped) }; definition != 0) m_BotDefinition = definition;
+
+            m_EntryInjectionStore.SetWantedBiped(WantedBiped{ .Handle = biped, .Definition = m_BotDefinition });
+            isBotTemplateReady = m_BotDefinition != 0 && ghosts.Wanted.Definition == m_BotDefinition && ghosts.IsWantedReady;
+
+            const bool isMissing{ *isBotTemplateReady && m_EntryInjectionStore.IsDrawingGhosts() && ghosts.BipedsWithoutDatum > 0 };
+            if (isMissing && m_BipedMissing.insert(play.Config).second)
+            {
+                m_Log.Message("[TheaterUIService] WARNING: The film has a biped with no model on {}, and the bot is not of it.", play.Config);
+            }
+        }
 
         const TheaterBotFacts facts{
             .IsBotLaunched = play.IsRequested && play.IsBotLaunched,
             .IsDrawingGhosts = m_EntryInjectionStore.IsDrawingGhosts(),
             .GhostObjects = ghosts.TheaterObjects,
             .BipedsWithoutTemplate = ghosts.BipedsWithoutTemplate,
-            .BotBiped = FindBotBiped(tick ? tick->Players.get() : nullptr),
+            .IsBotTemplateReady = isBotTemplateReady,
+            .BotBiped = biped,
             .IsCaptureBusy = IsCaptureBusy(m_DrawCaptureStore.GetStatus().State),
             .Request = request,
             .Own = m_BotHide,
@@ -1258,11 +1366,19 @@ namespace DevTools::Workbench::Theater::System
 
         // note: The setup stays active for the next starts, as one asked from the Simulation tab does.
         // note: No map variant: the match has the map of its configuration, not the one another setup left active.
-        m_MatchSetupService.Request(MatchSetup{ .Map = std::shared_ptr<const ActiveMapVariant>{}, .Bots = Roster{ .Auto = k_TheaterBots } }, MatchSetupOrigin::Ui);
+        MatchSetup setup{ .Map = std::shared_ptr<const ActiveMapVariant>{}, .Bots = Roster{ .Auto = k_TheaterBots } };
+        play.IsElites = this->IsElitesLaunch(config);
+        if (play.IsElites) setup.Preset = MakeElitesPreset();
+
+        // note: Another launch with Elites whose match did not start is replaced. The preset of before is still the active one, unless that start has just taken it.
+        PresetPick previous{ m_PresetService.GetActive() };
+        if (previous.Name == k_ElitesPreset) previous = m_EliteNote.Previous;
+        const std::uint64_t sequence{ m_MatchSetupService.Request(std::move(setup), MatchSetupOrigin::Ui) };
+        if (play.IsElites) m_EliteNote = TheaterEliteNote{ .Sequence = sequence, .Config = config, .Previous = previous };
         play.LaunchRequest = m_MatchConfigService.RequestLaunch();
         play.LastLaunchPending = *play.LaunchRequest;
         play.IsBotLaunched = true;
-        m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot.", config, k_TheaterBots);
+        m_Log.Message("[TheaterUIService] INFO: Launching {} with {} bot{}.", config, k_TheaterBots, play.IsElites ? ", all Elites this time to take their model" : "");
         return true;
     }
 

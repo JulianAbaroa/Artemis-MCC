@@ -11,6 +11,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::WantedBiped;
 
     using Engine::Render::DrawCapture::Type::k_GhostLodMaxPixels;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
@@ -185,6 +186,18 @@ namespace Engine::Render::DrawCapture::State
     auto EntryInjectionStore::TakeTemplateResetRequest() -> bool
     {
         return m_IsTemplateResetRequested.exchange(false, std::memory_order_acq_rel);
+    }
+
+    auto EntryInjectionStore::SetWantedBiped(const WantedBiped& wanted) -> void
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_Wanted = wanted;
+    }
+
+    auto EntryInjectionStore::GetWantedBiped() const -> WantedBiped
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_Wanted;
     }
 
     auto EntryInjectionStore::RequestEntryLog() -> void

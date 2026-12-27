@@ -1072,6 +1072,7 @@ namespace Engine::Render::DrawCapture::System
         this->CountGhosts();
         this->CaptureTemplates(module, candidates);
         this->CaptureLooseTemplates();
+        this->CaptureWantedBiped();
         this->WriteSavedDatums();
 
         m_Status.Templates = static_cast<std::uint32_t>(m_Templates.size());
@@ -1080,6 +1081,9 @@ namespace Engine::Render::DrawCapture::System
         m_Status.UnresolvedObjects = m_TheaterCounts.Unresolved;
         m_Status.ObjectsWithoutTemplate = m_TheaterCounts.WithoutTemplate;
         m_Status.BipedsWithoutTemplate = m_TheaterCounts.BipedsWithoutTemplate;
+        m_Status.BipedsWithoutDatum = m_TheaterCounts.BipedsWithoutDatum;
+        m_Status.Wanted = m_Wanted;
+        m_Status.IsWantedReady = m_IsWantedReady;
         m_Status.MissingModels = m_TheaterCounts.Missing;
 
         if (m_RenderModel.load() == nullptr)
@@ -1246,26 +1250,43 @@ namespace Engine::Render::DrawCapture::System
         const auto read = [this, &storage](std::string_view name) -> std::vector<SavedDatum>
         {
             const std::filesystem::path file{ std::filesystem::path(storage) / name };
-            std::error_code error{};
-            if (!std::filesystem::exists(file, error)) return {};
-
-            const std::uintmax_t size{ std::filesystem::file_size(file, error) };
-            std::vector<std::uint8_t> bytes(error ? 0 : static_cast<std::size_t>(size));
-            std::ifstream stream{ file, std::ios::binary };
-            if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
-            std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::DecodeSavedDatums(bytes) };
+            std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::ReadDatumFile(file) };
             if (!saved)
             {
                 m_Log.Message("[EntryInjectionService] WARNING: The saved datums {} do not read (another version or cut), they are not used.", file.string());
                 return {};
             }
 
-            m_Log.Message("[EntryInjectionService] INFO: {} saved datums read from {}.", saved->size(), file.string());
+            if (!saved->empty()) m_Log.Message("[EntryInjectionService] INFO: {} saved datums read from {}.", saved->size(), file.string());
             return std::move(*saved);
         };
 
         for (SavedDatum& datum : read(k_SavedDatumFile)) m_SavedDatums.insert_or_assign(datum.ModeTag, std::move(datum));
         for (SavedDatum& datum : read(k_LooseDatumFile)) m_LooseDatums.insert_or_assign(DefinitionOfDatum(datum.Datum), std::move(datum));
+    }
+
+    auto EntryInjectionService::ReadDatumFile(const std::filesystem::path& file) -> std::optional<std::vector<SavedDatum>>
+    {
+        std::error_code error{};
+        if (!std::filesystem::exists(file, error)) return std::vector<SavedDatum>{};
+
+        const std::uintmax_t size{ std::filesystem::file_size(file, error) };
+        std::vector<std::uint8_t> bytes(error ? 0 : static_cast<std::size_t>(size));
+        std::ifstream stream{ file, std::ios::binary };
+        if (!stream || !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) bytes.clear();
+        return EntryInjectionService::DecodeSavedDatums(bytes);
+    }
+
+    auto EntryInjectionService::ReadSavedNodeCounts(const std::filesystem::path& storage) -> std::vector<std::uint32_t>
+    {
+        std::vector<std::uint32_t> counts{};
+        for (const std::string_view name : { k_SavedDatumFile, k_LooseDatumFile })
+        {
+            const std::optional<std::vector<SavedDatum>> saved{ EntryInjectionService::ReadDatumFile(storage / name) };
+            if (saved) counts.append_range(*saved | std::views::transform(&SavedDatum::NodeCount));
+        }
+
+        return counts;
     }
 
     auto EntryInjectionService::SaveDatum(const EntryTemplate& entryTemplate) -> void
@@ -2901,6 +2922,40 @@ namespace Engine::Render::DrawCapture::System
         }
     }
 
+    auto EntryInjectionService::CaptureWantedBiped() -> void
+    {
+        const WantedBiped wanted{ m_Store.GetWantedBiped() };
+        if (wanted != m_Wanted)
+        {
+            m_Wanted = wanted;
+            m_WantedFrame = m_Frame;
+        }
+
+        const bool wasReady{ std::exchange(m_IsWantedReady, false) };
+        if (wanted.Definition == 0 || !m_Sources.Read) return;
+
+        // note: With no room for another template there is nothing to wait for.
+        const TheaterModel& model{ this->ResolveTheaterModel(wanted.Definition) };
+        const bool isFull{ m_Templates.size() >= k_MaxEntryTemplates };
+        m_IsWantedReady = model.State == TheaterModelState::Ready || (model.State == TheaterModelState::NoTemplate && isFull);
+
+        // note: A template that was dropped is taken again once the biped had the time to be shown.
+        if (wasReady && !m_IsWantedReady) m_WantedFrame = m_Frame;
+        if (model.State != TheaterModelState::NoTemplate || isFull || wanted.Handle == k_NoHandle || m_Frame - m_WantedFrame < k_LooseLookFrames) return;
+
+        m_WantedFrame = m_Frame;
+        auto entryTemplate{ std::make_unique<EntryTemplate>() };
+        entryTemplate->Model = EntryModelOf(model.ModeTag);
+        bool isCleaned{ false };
+        entryTemplate->Datum = this->CopyDatum(wanted.Handle, entryTemplate->DatumHeader, isCleaned);
+        if (!isCleaned || DefinitionOfDatum(entryTemplate->Datum) != wanted.Definition) return;
+
+        m_Log.Message("[EntryInjectionService] INFO: Template of model {} ({} nodes) taken from the biped {:08X} of the bot: a datum of {} bytes.", entryTemplate->Model,
+            model.Mode.NodeCount, wanted.Handle, entryTemplate->Datum.size());
+        this->AddTemplate(std::move(entryTemplate));
+        m_IsWantedReady = true;
+    }
+
     auto EntryInjectionService::CountGhosts() -> void
     {
         // The two sources of ghosts meet here and nowhere else: the theater and the actors of the Animator (AN.1).
@@ -2990,7 +3045,15 @@ namespace Engine::Render::DrawCapture::System
                 if (model.State != TheaterModelState::NoTemplate) continue;
 
                 ++m_TheaterCounts.WithoutTemplate;
-                if (object.IsBiped) ++m_TheaterCounts.BipedsWithoutTemplate;
+                if (object.IsBiped)
+                {
+                    // note: With the saved datums unread every model would look as if it had none.
+                    if (!m_IsSavedDatumsLoaded) this->LoadSavedDatums();
+
+                    ++m_TheaterCounts.BipedsWithoutTemplate;
+                    std::shared_ptr<const GhostLook> held{};
+                    if (!this->IsBlocked(object) && this->FindDatum(object, held).Datum == nullptr) ++m_TheaterCounts.BipedsWithoutDatum;
+                }
                 const std::uint16_t entryModel{ EntryModelOf(model.ModeTag) };
                 if (m_TheaterCounts.Missing.size() < k_MaxListedModels && std::ranges::find(m_TheaterCounts.Missing, entryModel) == m_TheaterCounts.Missing.end())
                 {

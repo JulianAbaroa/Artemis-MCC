@@ -10,6 +10,7 @@ namespace
     using Engine::Render::DrawCapture::Type::EntryInjectionStatus;
     using Engine::Render::DrawCapture::Type::FarPartLimits;
     using Engine::Render::DrawCapture::Type::GhostLodLimits;
+    using Engine::Render::DrawCapture::Type::WantedBiped;
 
     using Engine::Render::DrawCapture::Type::k_HalfRateDistance;
     using Engine::Render::DrawCapture::Type::k_InstanceCellSize;
@@ -102,6 +103,11 @@ export namespace Engine::Render::DrawCapture::State
         auto RequestTemplateReset() -> void;
         auto TakeTemplateResetRequest() -> bool;
 
+        // Asks for the template of the model of a live biped, taken from its own datum, seen or not and with or without a ghost of its model (BOT7 2). It stays until
+        // another one is asked, none by default. EntryInjectionStatus::IsWantedReady answers it.
+        auto SetWantedBiped(const WantedBiped& wanted) -> void;
+        auto GetWantedBiped() const -> WantedBiped;
+
         // Asks to write every used entry of the next color pass to the log. The render thread takes the request.
         auto RequestEntryLog() -> void;
         auto TakeEntryLogRequest() -> bool;
@@ -143,5 +149,6 @@ export namespace Engine::Render::DrawCapture::State
 
         mutable std::mutex m_Mutex{};
         EntryInjectionStatus m_Status{};
+        WantedBiped m_Wanted{};
     };
 }

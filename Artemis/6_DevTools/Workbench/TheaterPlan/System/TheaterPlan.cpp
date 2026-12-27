@@ -1,21 +1,30 @@
 module DevTools.Workbench.TheaterPlan.System;
 
 import Common.Engine.Type;
+import Engine.Base.Preset.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Match.Type;
+import Blam.Layout.Game.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import std;
 
 namespace
 {
+    using Engine::Base::Preset::Type::PresetPick;
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Match::Type::ConfigMap;
+    using Blam::Layout::Game::Type::VariantPreset::CompiledPreset;
+    using Blam::Layout::Game::Type::VariantPreset::PresetCatalog;
+    using Blam::Layout::Game::Type::VariantPreset::PresetField;
+    using Blam::Layout::Game::Type::VariantPreset::PresetWhen;
+    using Blam::Layout::Game::Type::VariantPreset::PresetWrite;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
+    using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
@@ -27,6 +36,10 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterTraining;
 
     using Common::Engine::Type::k_NoHandle;
+    using Blam::Layout::Game::Type::Offset::k_VariantSpecies;
+    using Blam::Layout::Game::Type::Offset::k_VariantSpeciesElites;
+    using Blam::Layout::Game::Type::Offset::k_VariantSpeciesMask;
+    using DevTools::Workbench::Theater::Type::k_ElitesPreset;
     using DevTools::Workbench::Theater::Type::k_MapSettleSeconds;
     using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
@@ -242,7 +255,8 @@ namespace DevTools::Workbench::TheaterPlan::System
         const bool isOwnHidden{ facts.Own.IsHidden && facts.Request.Handle != k_NoHandle };
 
         // note: Once hidden it stays hidden with no ghost in the frame, so a loop of the runs does not show it for a moment.
-        const bool isTemplateReady{ facts.BipedsWithoutTemplate == 0 && (facts.GhostObjects > 0 || isOwnHidden) };
+        const bool isTemplateTaken{ facts.IsBotTemplateReady.value_or(facts.BipedsWithoutTemplate == 0) };
+        const bool isTemplateReady{ isTemplateTaken && (facts.GhostObjects > 0 || isOwnHidden) };
         const bool isHideWanted{ facts.IsBotLaunched && facts.IsDrawingGhosts && isTemplateReady && facts.BotBiped != k_NoHandle };
 
         // note: Between two lives or two rounds the bot has no biped: it stays hidden, so its next one is hidden as soon as it exists.
@@ -261,6 +275,26 @@ namespace DevTools::Workbench::TheaterPlan::System
         if (isOthersHide) return std::nullopt;
 
         return wanted;
+    }
+
+    auto ShouldLaunchElites(const TheaterEliteFacts& facts) -> bool
+    {
+        if (!facts.IsFilm || !facts.IsMegalo || facts.IsTried) return false;
+
+        return facts.IsBipedMissing || (facts.HasSpartan && !facts.HasElite);
+    }
+
+    auto MakeElitesPreset() -> PresetPick
+    {
+        // note: Written at the start as a field of a preset. The species is read when each biped spawns.
+        CompiledPreset preset{ .Name = std::string{ k_ElitesPreset } };
+        preset.Writes.push_back(PresetWrite{ .Offset = k_VariantSpecies, .When = PresetWhen::Spawn, .Bytes = { k_VariantSpeciesElites }, .Mask = { k_VariantSpeciesMask } });
+
+        PresetCatalog catalog{};
+        catalog.Fields.push_back(PresetField{ .Offset = k_VariantSpecies, .Size = 1, .Mask = { k_VariantSpeciesMask }, .When = PresetWhen::Spawn });
+
+        return PresetPick{ .Name = std::string{ k_ElitesPreset }, .Preset = std::make_shared<const CompiledPreset>(std::move(preset)),
+            .Catalog = std::make_shared<const PresetCatalog>(std::move(catalog)) };
     }
 
     auto DescribeTheaterStep(TheaterStep step) -> std::string_view

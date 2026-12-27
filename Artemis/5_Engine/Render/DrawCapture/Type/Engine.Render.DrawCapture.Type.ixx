@@ -1289,6 +1289,15 @@ export namespace Engine::Render::DrawCapture::Type
     // looks in a row find it, so one the game is making or taking away does not.
     inline constexpr std::uint32_t k_LooseLookFrames{ 30 };
 
+    // A live biped the theater wants the template of, whatever the ghosts need: the bot of its launch (BOT7 2). None without a definition.
+    struct WantedBiped
+    {
+        std::uint32_t Handle{ 0xFFFFFFFF };
+        std::uint32_t Definition{ 0 };
+
+        friend auto operator==(const WantedBiped&, const WantedBiped&) -> bool = default;
+    };
+
     // An object of the table of the game, by its definition.
     struct LooseObject
     {
@@ -1414,6 +1423,9 @@ export namespace Engine::Render::DrawCapture::Type
     // note: Other bipeds have materials that look their object up while they are drawn, and an actor is no object of the match: the monitor of Forge (4 nodes)
     // crashed the game there (2026-12-24, haloreach+0x4D94FE with the handle of the first fake object).
     inline constexpr std::uint32_t k_SpartanNodes{ 82 };
+
+    // The nodes of the render model of an Elite, the other biped a player can have.
+    inline constexpr std::uint32_t k_EliteNodes{ 67 };
 
     // AN.3e: an object of the scene of the Animator: the definition whose render model it is drawn with, and the actor whose time it follows, 0 without one. Id
     // tells it from the others from frame to frame and is never 0.
@@ -1549,6 +1561,7 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t Unresolved{ 0 };
         std::uint32_t WithoutTemplate{ 0 };
         std::uint32_t BipedsWithoutTemplate{ 0 };
+        std::uint32_t BipedsWithoutDatum{ 0 };
         std::vector<std::uint16_t> Missing{};
     };
 
@@ -1699,6 +1712,11 @@ export namespace Engine::Render::DrawCapture::Type
         std::uint32_t ObjectsWithoutTemplate{ 0 };
         // The ones of them that are bipeds (GhostObject::IsBiped): the bot of a launch stays visible while there is one (DA0436).
         std::uint32_t BipedsWithoutTemplate{ 0 };
+        // The ones of these with no saved datum either: nothing is drawn of them.
+        std::uint32_t BipedsWithoutDatum{ 0 };
+        // The biped asked for (EntryInjectionStore::SetWantedBiped) at that frame, and whether its model has a template.
+        WantedBiped Wanted{};
+        bool IsWantedReady{ false };
         std::vector<std::uint16_t> MissingModels{};
 
         // A line the panel shows under the counters (why no ghost is drawn), or empty.

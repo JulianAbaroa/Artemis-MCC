@@ -44,6 +44,8 @@ namespace
     using Engine::Base::Memory::Type::GameCamera::GameCamera;
     using Engine::Render::DrawCapture::Type::k_FarPartReferenceFocal;
     using Engine::Render::DrawCapture::Type::SavedDatum;
+    using Engine::Render::DrawCapture::Type::WantedBiped;
+    using Engine::Render::DrawCapture::Type::k_SavedDatumFile;
     using Engine::Render::DrawCapture::Type::k_ObjectHeaderBytes;
     using Engine::Render::DrawCapture::Type::k_MaxGhosts;
 
@@ -214,6 +216,45 @@ TEST(EntryInjectionTheater, SavedDatumsReadBackAsWritten)
     std::vector<std::uint8_t> otherMagic{ bytes };
     otherMagic[0] = 0;
     EXPECT_FALSE(EntryInjectionService::DecodeSavedDatums(otherMagic).has_value());
+}
+
+TEST(EntryInjectionTheater, TheNodesOfTheSavedDatumsAreReadFromTheirFile)
+{
+    const std::filesystem::path folder{ std::filesystem::temp_directory_path() / "artemis_saved_nodes_test" };
+    std::filesystem::remove_all(folder);
+    EXPECT_TRUE(EntryInjectionService::ReadSavedNodeCounts(folder).empty());
+
+    std::filesystem::create_directories(folder);
+    SavedDatum spartan{ .ModeTag = 0xE1230456, .NodeCount = 82, .MeshCount = 12 };
+    spartan.Datum.assign(0x200, 0x5A);
+    const std::vector<std::uint8_t> bytes{ EntryInjectionService::EncodeSavedDatums(std::array{ spartan }) };
+    const auto write = [&folder](std::span<const std::uint8_t> content) -> void
+    {
+        std::ofstream stream{ folder / k_SavedDatumFile, std::ios::binary | std::ios::trunc };
+        stream.write(reinterpret_cast<const char*>(content.data()), static_cast<std::streamsize>(content.size()));
+    };
+
+    write(bytes);
+    EXPECT_EQ(EntryInjectionService::ReadSavedNodeCounts(folder), std::vector<std::uint32_t>{ 82 });
+
+    // A file that is cut counts as one with nothing.
+    write(std::span{ bytes }.first(bytes.size() - 1));
+    EXPECT_FALSE(EntryInjectionService::ReadDatumFile(folder / k_SavedDatumFile).has_value());
+    EXPECT_TRUE(EntryInjectionService::ReadSavedNodeCounts(folder).empty());
+    std::filesystem::remove_all(folder);
+}
+
+TEST(EntryInjectionTheater, TheBipedAskedForStaysUntilAnotherOneIs)
+{
+    EntryInjectionStore store{};
+    EXPECT_EQ(store.GetWantedBiped(), WantedBiped{});
+
+    const WantedBiped bot{ .Handle = 0xE2000040, .Definition = 0x9A4F3083 };
+    store.SetWantedBiped(bot);
+    EXPECT_EQ(store.GetWantedBiped(), bot);
+    EXPECT_EQ(store.GetWantedBiped(), bot);
+    store.SetWantedBiped(WantedBiped{});
+    EXPECT_EQ(store.GetWantedBiped().Definition, 0u);
 }
 
 TEST(EntryInjectionTheater, PalettesMoveToTheSharedSlotAtTheSameDistance)

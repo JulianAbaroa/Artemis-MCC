@@ -3,6 +3,7 @@
 import Common.Engine.Type;
 import Engine.Base.Puppet.Type;
 import Engine.Match.Type;
+import Blam.Layout.Game.Type;
 import DevTools.Viewer.Theater.Type;
 import DevTools.Workbench.Theater.Type;
 import DevTools.Workbench.TheaterPlan.System;
@@ -14,11 +15,16 @@ namespace
 {
     using Engine::Base::Puppet::Type::ObjectHide;
     using Engine::Match::Type::ConfigMap;
+    using Blam::Layout::Game::Type::VariantPreset::Apply;
+    using Blam::Layout::Game::Type::VariantPreset::Plan;
+    using Blam::Layout::Game::Type::VariantPreset::PresetPhase;
+    using Blam::Layout::Game::Type::VariantPreset::SaveBase;
     using DevTools::Viewer::Theater::Type::TheaterLoadState;
     using DevTools::Workbench::Theater::Type::TheaterAction;
     using DevTools::Workbench::Theater::Type::TheaterAutoStartFacts;
     using DevTools::Workbench::Theater::Type::TheaterBotFacts;
     using DevTools::Workbench::Theater::Type::TheaterDecision;
+    using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
@@ -38,9 +44,15 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::DescribeMapFailure;
     using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
+    using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
+    using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
     using Common::Engine::Type::k_NoHandle;
+    using Blam::Layout::Game::Type::Offset::k_VariantEngineType;
+    using Blam::Layout::Game::Type::Offset::k_VariantEngineTypeMegalo;
+    using Blam::Layout::Game::Type::Offset::k_VariantSpecies;
+    using DevTools::Workbench::Theater::Type::k_ElitesPreset;
     using DevTools::Workbench::Theater::Type::k_MapSettleSeconds;
     using DevTools::Workbench::Theater::Type::k_MapWaitSeconds;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
@@ -374,6 +386,72 @@ TEST(TheaterPlanTests, TheBotOfTheLaunchIsHiddenOnceTheGhostBipedsHaveTheirTempl
     EXPECT_FALSE(DecideBotHide(asked).has_value());
     asked.BotBiped = 0xE3000050;
     EXPECT_EQ(DecideBotHide(asked), (ObjectHide{ .Handle = 0xE3000050, .IsHidden = true }));
+}
+
+TEST(TheaterPlanTests, TheBotOfAFilmIsHiddenOnceItsOwnModelHasATemplate)
+{
+    // A film with a biped of a model the bot is not of: the bot is hidden all the same, once it gave its own.
+    TheaterBotFacts facts{ BotReady() };
+    facts.BipedsWithoutTemplate = 1;
+    facts.IsBotTemplateReady = true;
+    EXPECT_EQ(DecideBotHide(facts), (ObjectHide{ .Handle = 0xE2000040, .IsHidden = true }));
+
+    // Until then it is seen, even when the film lacks nothing.
+    facts.BipedsWithoutTemplate = 0;
+    facts.IsBotTemplateReady = false;
+    EXPECT_FALSE(DecideBotHide(facts).has_value());
+}
+
+TEST(TheaterPlanTests, AFilmIsLaunchedWithElitesOnceWhenTheirModelIsMissing)
+{
+    const TheaterEliteFacts missing{ .IsFilm = true, .IsMegalo = true, .IsBipedMissing = true };
+    EXPECT_TRUE(ShouldLaunchElites(missing));
+
+    // With Spartans saved and no Elite yet, the first launch already has them.
+    const TheaterEliteFacts unseen{ .IsFilm = true, .IsMegalo = true, .HasSpartan = true };
+    EXPECT_TRUE(ShouldLaunchElites(unseen));
+
+    // Not with an Elite saved, nor with nothing saved: the first model to take is the one of a Spartan.
+    TheaterEliteFacts other{ unseen };
+    other.HasElite = true;
+    EXPECT_FALSE(ShouldLaunchElites(other));
+    EXPECT_FALSE(ShouldLaunchElites(TheaterEliteFacts{ .IsFilm = true, .IsMegalo = true }));
+
+    // Once for a configuration, never for a training, and only where the variant has a species: anything else would refuse the whole setup.
+    other = missing;
+    other.IsTried = true;
+    EXPECT_FALSE(ShouldLaunchElites(other));
+    other = missing;
+    other.IsFilm = false;
+    EXPECT_FALSE(ShouldLaunchElites(other));
+    other = missing;
+    other.IsMegalo = false;
+    EXPECT_FALSE(ShouldLaunchElites(other));
+}
+
+TEST(TheaterPlanTests, ThePresetOfTheElitesWritesOnlyTheSpecies)
+{
+    const auto pick{ MakeElitesPreset() };
+    EXPECT_EQ(pick.Name, k_ElitesPreset);
+    ASSERT_NE(pick.Preset, nullptr);
+    ASSERT_NE(pick.Catalog, nullptr);
+    EXPECT_EQ(pick.Preset->Name, pick.Name);
+
+    // The bits of the byte that are not of the species stay.
+    std::vector<std::uint8_t> variant(0x10000, 0xF9);
+    const std::uint32_t megalo{ k_VariantEngineTypeMegalo };
+    std::memcpy(variant.data() + k_VariantEngineType, &megalo, sizeof(megalo));
+    const std::vector<std::uint8_t> before{ variant };
+
+    const auto base{ SaveBase(*pick.Catalog, variant) };
+    ASSERT_TRUE(base.has_value());
+    const auto writes{ Plan(*pick.Catalog, *base, pick.Preset.get(), variant, PresetPhase::Load) };
+    ASSERT_TRUE(writes.has_value());
+    ASSERT_TRUE(Apply(variant, *writes));
+    EXPECT_EQ(variant[k_VariantSpecies], 0xFA);
+
+    variant[k_VariantSpecies] = before[k_VariantSpecies];
+    EXPECT_EQ(variant, before);
 }
 
 TEST(TheaterPlanTests, TheBotIsShownAgainWhenAGhostBipedLacksItsTemplateOrThePlayEnds)
