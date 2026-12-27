@@ -110,6 +110,12 @@
     <ClCompile Include="Audio\System\AnnouncerService.cpp" />
     <ClCompile Include="Audio\System\AnnouncerService.ixx" />
     <ClCompile Include="Audio\Type\Engine.Base.Audio.Type.ixx" />
+    <ClCompile Include="Film\Engine.Base.Film.State.ixx" />
+    <ClCompile Include="Film\State\FilmSpeedStore.cpp" />
+    <ClCompile Include="Film\State\FilmSpeedStore.ixx" />
+    <ClCompile Include="Film\System\Engine.Base.Film.System.ixx" />
+    <ClCompile Include="Film\System\FilmSpeedService.cpp" />
+    <ClCompile Include="Film\Type\Engine.Base.Film.Type.ixx" />
     <ClCompile Include="Puppet\Engine.Base.Puppet.State.ixx" />
     <ClCompile Include="Puppet\State\PuppetRequestStore.cpp" />
     <ClCompile Include="Puppet\State\PuppetRequestStore.ixx" />

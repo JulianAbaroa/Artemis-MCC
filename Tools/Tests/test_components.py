@@ -622,7 +622,8 @@ MATCH = "Artemis/5_Engine/Match"
 WINDOW = "Artemis/5_Engine/Render/Window"
 MATCH_CLASSES = {"EngineInterfaceDetour", "LifecycleUpdateDetour", "MatchConfigStore", "MatchCycleStore", "MatchConfigService",
                  "MapVariantDecodeStore", "MapVariantCatalogService", "LobbyProbeDetour", "LobbyProbeService", "LobbyOpenStore",
-                 "LobbyOpenService", "FilmProbeDetour", "FilmProbeService"}
+                 "LobbyOpenService", "FilmProbeDetour", "FilmProbeService", "FilmOpenStore", "FilmOpenService", "FilmFolderService",
+                 "FilmQueueStore", "FilmQueueService"}
 WINDOW_CLASSES = {"WndProcDetour", "GetRawInputDataDetour", "InputService"}
 CLASS_DECLARATION = re.compile(r"^\s*class\s+(\w+)", re.MULTILINE)
 
@@ -681,10 +682,10 @@ def test_the_match_window_and_input_modules_import_in_one_direction():
 # ---- M6c.2: the engine in five projects (DA0216, DA0217, DA0221)
 
 ENGINE_PLATFORM = {
-    "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov", "Audio", "Puppet"},
-    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup", "Audio", "Puppet"},
+    "Artemis/5_Engine/Base": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Pov", "Audio", "Film", "Puppet"},
+    "Artemis/5_Engine/Capture": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "Capture", "Pov", "Oracle", "MatchSetup", "Audio", "Film", "Puppet"},
     "Artemis/5_Engine/Control": {"Action", "Hook", "Memory", "Host", "Lifecycle", "Preset", "MatchSetup", "Input", "Simulation"},
-    "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Match"},
+    "Artemis/5_Engine/Match": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "MapVariant", "MatchSetup", "Film", "Match"},
     "Artemis/5_Engine/Render": {"Hook", "Memory", "Host", "Lifecycle", "Preset", "Render", "Window", "DrawCapture", "Puppet"},
 }
 ENGINE_FORBIDDEN_PREFIXES = ("Bridge.Transport.", "Mod.", "DevTools.", "Bridge.Codec.", "Perception.", "Views.", "Blam.Runtime.", "Blam.Map.",
@@ -987,7 +988,8 @@ def test_the_lifecycle_wiring_keeps_its_order():
     assert Calls(Body(wiring, "OnEngineInitialized(")) == [
         "BeginMatch", "PlayerActionDetour.Install", "ClientOracleDetour.Install", "ResolveFunctions", "SetMachinesDetour.Install",
         "InstallHostHooks", "OpenMapDetour.Install", "ObjectTableLocator", "PlayerTableLocator", "InteractionTableLocator",
-        "ExecuteGameFrameDetour.Install", "SimulationTicksDetour.Install",
+        # BOT4: the speed of the films is found before the tick hook that writes it goes in, and forgotten after it goes out.
+        "ExecuteGameFrameDetour.Install", "FilmSpeedService.Install", "SimulationTicksDetour.Install",
         # TickGateDetour.Install reads the address of the tick hook and whether the frame hook is in (the two names that follow).
         "TickGateDetour.Install", "SimulationTicksDetour", "ExecuteGameFrameDetour",
         "ChudDetour.Install", "FirstPersonDetour.Install",
@@ -1004,7 +1006,7 @@ def test_the_lifecycle_wiring_keeps_its_order():
         # TEMPORAL RE-H1: the entry test stops once nothing calls it from the pass list.
         "PassListDetour.Uninstall", "Stop", "FirstPersonDetour.Uninstall", "ChudDetour.Uninstall", "SetMachinesDetour.Uninstall", "ClientOracleDetour.Uninstall",
         "PlayerActionDetour.Uninstall", "OpenMapDetour.Uninstall", "TickGateDetour.Uninstall", "SimulationTicksDetour.Uninstall", "RequestWatchService",
-        "ExecuteGameFrameDetour.Uninstall"]
+        "FilmSpeedService.Uninstall", "ExecuteGameFrameDetour.Uninstall"]
     assert Calls(Body(wiring, "OnCleanup(")) == ["LocalUserStore", "LocalSpawnStore", "PuppetRequestStore", "PlayerActionStore", "AgentClientStore", "BotStore", "MatchSetupStore",
                                                           "CaptureService"]
     hosts = ["LocalUserGetPlayerDetour", "LocalUserGetProfileDetour", "LocalUserGetGamepadMappingDetour", "CanAcceptAnyJoinRequestDetour",
@@ -1042,11 +1044,11 @@ def test_mod_wires_the_engine_before_the_tools():
         "m_Module", "m_IsMinHookReady", "m_Service", "m_Base", "m_Capture", "m_Control", "m_Match", "m_Render", "m_BridgeEngineAdapter",
         "m_Transport", "m_BridgeActionSource", "m_TickQueue", "m_TickProducer", "m_TickGate", "m_IsEngineWired", "m_Preferences", "m_EngineAccess", "m_Map",
         "m_Resolved", "m_Tables", "m_Environment", "m_Egocentric", "m_Export", "m_Gui", "m_Viewer", "m_UI", "m_Main", "m_PoseQueue", "m_PoseRecorder",
-        "m_MatchQueue", "m_MatchRecorder", "m_AI", "m_Bench", "m_Bridge", "m_Dump", "m_Pose", "m_MatchWriter",
-        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"], members
+        "m_MatchQueue", "m_MatchRecorder", "m_AI", "m_Bench", "m_Bridge", "m_Dump", "m_Pose", "m_MatchWriter", "m_Film",
+        "m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread", "m_FilmThread"], members
     assert members.index("m_IsEngineWired") > members.index("m_BridgeActionSource")
     assert members.index("m_IsEngineWired") < members.index("m_Gui")
-    assert members[-6:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread"]
+    assert members[-7:] == ["m_AIThread", "m_BenchThread", "m_BridgeThread", "m_DumpThread", "m_PoseThread", "m_MatchThread", "m_FilmThread"]
 
 
 STATEFUL_PROJECTS = ("Services", "Blam.Map", "Blam.MapModel", "Blam.Runtime", "Perception", "Views", "Bridge.Codec", "Bridge.Transport",

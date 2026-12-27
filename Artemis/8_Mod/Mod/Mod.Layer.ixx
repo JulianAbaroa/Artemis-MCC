@@ -65,6 +65,7 @@ export namespace Mod
         using BenchThread = Mod::Thread::System::BenchThread;
         using BridgeThread = Mod::Thread::System::BridgeThread;
         using DumpThread = Mod::Thread::System::DumpThread;
+        using FilmThread = Mod::Thread::System::FilmThread;
         using MatchThread = Mod::Thread::System::MatchThread;
         using MatchQueue = Mod::Match::Type::MatchQueue;
         using MatchRecorderService = Mod::Match::System::MatchRecorderService;
@@ -144,6 +145,7 @@ export namespace Mod
             .m_LocalSpawnStore = m_Base.m_LocalSpawnStore,
             .m_OwnCameraStore = m_Base.m_OwnCameraStore,
             .m_AnnouncerStore = m_Base.m_AnnouncerStore,
+            .m_FilmSpeedStore = m_Base.m_FilmSpeedStore,
             .m_PuppetRequestStore = m_Base.m_PuppetRequestStore,
             .m_RenderProbeService = m_Base.m_RenderProbeService,
             .m_LifecycleService = m_Base.m_LifecycleService,
@@ -151,6 +153,7 @@ export namespace Mod
             .m_MatchConfigStore = m_Match.m_MatchConfigStore,
             .m_MatchConfigService = m_Match.m_MatchConfigService,
             .m_LobbyOpenStore = m_Match.m_LobbyOpenStore,
+            .m_FilmQueueStore = m_Match.m_FilmQueueStore,
             .m_MapVariantDecodeStore = m_Match.m_MapVariantDecodeStore,
             .m_MapVariantCatalogService = m_Match.m_MapVariantCatalogService,
             .m_MatchCycleStore = m_Match.m_MatchCycleStore,
@@ -193,6 +196,7 @@ export namespace Mod
         DumpThread m_Dump{ m_Service, m_Base, m_UI.m_TickDumpUIService };
         PoseThread m_Pose{ m_Service, m_Base, m_PoseRecorder };
         MatchThread m_MatchWriter{ m_Service, m_Base, m_Match, m_MatchRecorder };
+        FilmThread m_Film{ m_Service, m_Base, m_Match };
 
         // Last members: they are joined first when the Layer is destroyed.
         std::jthread m_AIThread{};
@@ -201,6 +205,7 @@ export namespace Mod
         std::jthread m_DumpThread{};
         std::jthread m_PoseThread{};
         std::jthread m_MatchThread{};
+        std::jthread m_FilmThread{};
 
         static constexpr milliseconds k_RenderShutdownTimeout{ 500 };
 

@@ -88,6 +88,7 @@ namespace Mod
         m_DumpThread = std::jthread([this] { m_Dump.Run(); });
         m_PoseThread = std::jthread([this] { m_Pose.Run(); });
         m_MatchThread = std::jthread([this] { m_MatchWriter.Run(); });
+        m_FilmThread = std::jthread([this] { m_Film.Run(); });
 
         m_Main.Run();
     }
@@ -148,6 +149,8 @@ namespace Mod
 
             // ExecuteGameFrame goes first, so the first SimulationTicks call already counts every tick.
             m_Capture.m_ExecuteGameFrameDetour.Install();
+            // The speed of the films is data of the game module too: found before the hook that writes it goes in (BOT4).
+            m_Base.m_FilmSpeedService.Install();
             m_Capture.m_SimulationTicksDetour.Install();
             m_Capture.m_TickGateDetour.Install(m_Capture.m_SimulationTicksDetour.GetFunctionAddress(), m_Capture.m_ExecuteGameFrameDetour.IsInstalled());
 
@@ -211,6 +214,7 @@ namespace Mod
 
             // The tick hook ran it: with the hook out, the match can be closed in the log.
             m_Base.m_RequestWatchService.Finish();
+            m_Base.m_FilmSpeedService.Uninstall();
             m_Capture.m_ExecuteGameFrameDetour.Uninstall();
         });
 

@@ -108,6 +108,14 @@ export namespace Engine::Base::Memory::Type::Signature
         "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 45 8B F8 8B D9 40 8A FA 45 33 E4 E8 ?? ?? ?? ?? 44 8B 2D ?? ?? ?? ?? 4C 8B F0 BA 20 00 00 00"
     };
 
+    // Setter of the speed of the films of the theater (0x5BF64), BOT4: it clamps it to 0..3, and the bytes left as ?? are the displacements of its globals.
+    // note: It is only read, never called. The globals are in Engine.Base.Film.Type.
+    inline constexpr Signature k_SetFilmScale
+    {
+        "SetFilmScale",
+        "F3 0F 5F 05 ?? ?? ?? ?? F3 0F 10 0D ?? ?? ?? ?? 0F 2F C8 76 0A F3 0F 11 05 ?? ?? ?? ?? EB 0A C7 05 ?? ?? ?? ?? 00 00 40 40 88 15 ?? ?? ?? ?? C3"
+    };
+
     inline constexpr Signature k_ExecuteGameFrame
     {
         "ExecuteGameFrame",

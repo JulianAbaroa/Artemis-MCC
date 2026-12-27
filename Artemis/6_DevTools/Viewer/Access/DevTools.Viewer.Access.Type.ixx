@@ -1,6 +1,7 @@
 export module DevTools.Viewer.Access.Type;
 
 import Engine.Base.Audio.State;
+import Engine.Base.Film.State;
 import Engine.Base.Lifecycle.State;
 import Engine.Base.Lifecycle.System;
 import Engine.Base.MapVariant.System;
@@ -32,6 +33,7 @@ namespace
     using Engine::Base::Lifecycle::System::LifecycleService;
     using Engine::Base::MatchSetup::System::MatchSetupService;
     using Engine::Base::Preset::System::PresetService;
+    using Engine::Match::State::FilmQueueStore;
     using Engine::Match::State::LobbyOpenStore;
     using Engine::Match::State::MapVariantDecodeStore;
     using Engine::Match::State::MatchConfigStore;
@@ -50,6 +52,7 @@ namespace
     using Engine::Base::Memory::System::GameCameraService;
     using Engine::Base::Memory::Hook::FrameClockReader;
     using Engine::Base::Audio::State::AnnouncerStore;
+    using Engine::Base::Film::State::FilmSpeedStore;
     using Engine::Base::Memory::State::OwnCameraStore;
     using Engine::Base::Memory::State::LocalSpawnStore;
     using Engine::Base::Memory::System::MemoryReaderService;
@@ -105,6 +108,9 @@ export namespace DevTools::Viewer::Access::Type
 
         AnnouncerStore& m_AnnouncerStore;
 
+        // The speed asked for the films of the theater (BOT4).
+        FilmSpeedStore& m_FilmSpeedStore;
+
         // The hide requests of the draw capture and the object it works on (TEMPORAL RE-G2a): the Viewer gives the object, the game thread applies the hide.
         PuppetRequestStore& m_PuppetRequestStore;
 
@@ -115,6 +121,8 @@ export namespace DevTools::Viewer::Access::Type
         MatchConfigStore& m_MatchConfigStore;
         MatchConfigService& m_MatchConfigService;
         LobbyOpenStore& m_LobbyOpenStore;
+        // The film of the theater a tool asked to open (BOT4).
+        FilmQueueStore& m_FilmQueueStore;
         MapVariantDecodeStore& m_MapVariantDecodeStore;
         MapVariantCatalogService& m_MapVariantCatalogService;
         MatchCycleStore& m_MatchCycleStore;

@@ -3,6 +3,9 @@ export module Engine.Match.Type;
 export import :LobbyProbe;
 export import :FilmProbe;
 export import :LobbyOpen;
+export import :FilmOpen;
+export import :FilmFolder;
+export import :FilmQueue;
 
 import Engine.Base.MapVariant.Type;
 import std;

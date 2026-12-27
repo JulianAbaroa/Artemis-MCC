@@ -18,7 +18,7 @@ export namespace Engine::Match::Hook
     // 2.14 and 2.16). Also publishes whether the lobby is open and sends the Leave a tool asks for (DA0129, DA0131).
     // After a match the lobby keeps the game variant of the match with its own map, and START refuses the pair as incompatible. The
     // engine start replaces both anyway (DA0123), so while Artemis presses START a second hook reports the variants as compatible.
-    // A tool may also ask for the lobby itself: LobbyOpenService does it from this hook (RE.LOBBY).
+    // A tool may also ask for the lobby itself: LobbyOpenService does it from this hook (RE.LOBBY), and FilmOpenService a film of the Theater (BOT4).
     // note: Hooks an MCC function that runs once per frame on the MCC thread and stays loaded for the whole process. Without a request
     // the hook only looks for the lobby screen every few frames and calls the original.
     class LifecycleUpdateDetour
@@ -41,15 +41,16 @@ export namespace Engine::Match::Hook
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
+        using FilmOpenService = Engine::Match::System::FilmOpenService;
         using LobbyOpenService = Engine::Match::System::LobbyOpenService;
 
     public:
         LifecycleUpdateDetour(Log& log, AOBService& aobService, MapVariantDecodeService& mapVariantDecodeService,
             MapVariantDecodeStore& mapVariantDecodeStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore,
-            LobbyOpenService& lobbyOpenService, LobbyProbeDetour& lobbyProbeDetour, FilmProbeDetour& filmProbeDetour) :
+            LobbyOpenService& lobbyOpenService, FilmOpenService& filmOpenService, LobbyProbeDetour& lobbyProbeDetour, FilmProbeDetour& filmProbeDetour) :
             m_Log(log), m_AOBService(aobService), m_MapVariantDecodeService(mapVariantDecodeService),
             m_MapVariantDecodeStore(mapVariantDecodeStore), m_MatchConfigStore(matchConfigStore),
-            m_MatchCycleStore(matchCycleStore), m_LobbyOpenService(lobbyOpenService), m_LobbyProbeDetour(lobbyProbeDetour),
+            m_MatchCycleStore(matchCycleStore), m_LobbyOpenService(lobbyOpenService), m_FilmOpenService(filmOpenService), m_LobbyProbeDetour(lobbyProbeDetour),
             m_FilmProbeDetour(filmProbeDetour) {}
         ~LifecycleUpdateDetour() = default;
 
@@ -73,6 +74,7 @@ export namespace Engine::Match::Hook
         MatchConfigStore& m_MatchConfigStore;
         MatchCycleStore& m_MatchCycleStore;
         LobbyOpenService& m_LobbyOpenService;
+        FilmOpenService& m_FilmOpenService;
         LobbyProbeDetour& m_LobbyProbeDetour;
         FilmProbeDetour& m_FilmProbeDetour;
 

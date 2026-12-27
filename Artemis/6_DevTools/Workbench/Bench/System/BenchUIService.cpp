@@ -16,11 +16,13 @@ import Services.Telemetry.System;
 import Control.Client.Type;
 import Control.Client.System;
 import Bridge.Transport.Type;
+import Engine.Base.Film.Type;
 import Engine.Base.Host.Type;
 import Engine.Base.MapVariant.Type;
 import Engine.Base.MatchSetup.Type;
 import Engine.Control.Input.Type;
 import Engine.Match.Type;
+import Engine.Match.System;
 import Blam.Layout.Object.Type;
 import Blam.Layout.MapVariantFile.Type;
 import Perception.Players.Type;
@@ -52,11 +54,19 @@ namespace
     using Control::Client::System::AreTickRangesOverlapping;
     using Control::Client::System::ParseAgentInputLine;
     using Control::Client::Type::AgentInputLine;
+    using Engine::Base::Film::Type::k_MaxFilmSpeed;
+    using Engine::Base::Film::Type::k_MinFilmSpeed;
     using Engine::Control::Input::Type::InputState;
     using Engine::Control::Input::Type::LocalInputSource;
     using Engine::Control::Input::Type::PlayerActions;
+    using Engine::Match::Type::FilmQueue::FilmJob;
+    using Engine::Match::Type::FilmQueue::FilmJobState;
+    using Engine::Match::Type::FilmQueue::FilmQueueRequest;
+    using Engine::Match::Type::FilmQueue::FilmQueueStatus;
+    using Engine::Match::System::FilmQueueService;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using DevTools::Gui::Style::Type::StatusKind;
+    using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
     using DevTools::Viewer::Director::System::ParseSequenceRequest;
     using DevTools::Workbench::Skip::System::DecideCancel;
@@ -135,10 +145,18 @@ namespace
     constexpr seconds k_StateInterval{ 1 };
 
     // The skip request of Tools/game.py (in the exchange folder, outside inbox/) and the time between two looks at it while a match runs.
+    using Engine::Match::Type::FilmQueue::k_MaxFilmLimit;
+
     constexpr const char* k_SkipFileName{ "skip.txt" };
     constexpr const char* k_CancelFileName{ "cancel.txt" };
     constexpr const char* k_LobbyFileName{ "lobby.txt" };
+    constexpr const char* k_FilmFileName{ "film.txt" };
+    constexpr const char* k_FilmCancelFileName{ "film_cancel.txt" };
     constexpr milliseconds k_SkipInterval{ 500 };
+
+    // Lines of the list of films the panel shows, and the width of the field of the minutes.
+    constexpr float k_FilmLines{ 5.0f };
+    constexpr float k_FilmMinutesWidth{ 60.0f };
 
     // Tries to replace a file of the exchange that Tools/game.py may hold open, and the wait between them.
     constexpr int k_RenameAttempts{ 5 };
@@ -362,6 +380,61 @@ namespace
         return "Unknown";
     }
 
+    auto ToText(FilmJobState state) -> std::string_view
+    {
+        switch (state)
+        {
+        case FilmJobState::Waiting: return "Waiting";
+        case FilmJobState::Preparing: return "Preparing";
+        case FilmJobState::Opening: return "Opening";
+        case FilmJobState::Playing: return "Playing";
+        case FilmJobState::Leaving: return "Leaving";
+        case FilmJobState::Saved: return "Saved";
+        case FilmJobState::Closed: return "Closed";
+        case FilmJobState::NotListed: return "NotListed";
+        case FilmJobState::Failed: return "Failed";
+        case FilmJobState::Cancelled: return "Cancelled";
+        }
+
+        return "Waiting";
+    }
+
+    auto ToKind(FilmJobState state) -> StatusKind
+    {
+        switch (state)
+        {
+        case FilmJobState::Waiting:
+        case FilmJobState::Cancelled: return StatusKind::Off;
+        case FilmJobState::Saved: return StatusKind::Ok;
+        case FilmJobState::Closed:
+        case FilmJobState::NotListed:
+        case FilmJobState::Failed: return StatusKind::Error;
+        default: return StatusKind::Active;
+        }
+    }
+
+    // return: A path in UTF-8, for the JSON and the UI.
+    auto ToUtf8(const std::filesystem::path& file) -> std::string
+    {
+        const std::u8string text{ file.u8string() };
+        return std::string{ text.begin(), text.end() };
+    }
+
+    // return: How the last request of films goes. The state is the one of the current film.
+    auto ToJson(const FilmQueueStatus& films) -> std::string
+    {
+        std::string jobs{};
+        for (const FilmJob& job : films.Jobs)
+        {
+            jobs += std::format("{}{{\"film\":\"{}\",\"state\":\"{}\",\"message\":\"{}\",\"match\":\"{}\"}}", jobs.empty() ? "" : ",",
+                JsonEscape(ToUtf8(job.Film)), ToText(job.State), JsonEscape(job.Message), JsonEscape(ToUtf8(job.Match)));
+        }
+
+        const FilmJob current{ films.Jobs.empty() ? FilmJob{} : films.Jobs[films.Current] };
+        return std::format("{{\"id\":\"{}\",\"working\":{},\"state\":\"{}\",\"message\":\"{}\",\"current\":{},\"jobs\":[{}]}}", JsonEscape(films.Id),
+            films.IsWorking, films.Jobs.empty() ? "Idle" : ToText(current.State), JsonEscape(current.Message), films.Current, jobs);
+    }
+
     auto ToText(LobbyOpenState state) -> std::string_view
     {
         switch (state)
@@ -486,9 +559,11 @@ namespace DevTools::Workbench::Bench::System
         }
 
         // A request left by a process that ended does not reach this one, which the user may have opened by hand. If the file cannot be deleted
-        // now, TakeLobby drops it for its time.
+        // now, TakeOpenRequest drops it for its time.
         m_StartTime = std::filesystem::file_time_type::clock::now();
         std::filesystem::remove(folder / k_LobbyFileName, error);
+        std::filesystem::remove(folder / k_FilmFileName, error);
+        std::filesystem::remove(folder / k_FilmCancelFileName, error);
 
         m_BenchUIStore.SetFolder(folder);
         m_BenchUIStore.SetStatus("Waiting for a scenario.");
@@ -504,8 +579,9 @@ namespace DevTools::Workbench::Bench::System
         // A failure of one step must not stop the heartbeat of state.json, or Tools/game.py takes the bench for dead.
         try
         {
-            this->TakeLobby(run);
-            if (!run.Scenario.has_value()) this->TakeScenario(run);
+            this->TakeOpenRequests(run);
+            // The scenario waits in the inbox while MCC is on its way to a film.
+            if (!run.Scenario.has_value() && !m_FilmQueueStore.IsWorking()) this->TakeScenario(run);
             if (run.Scenario.has_value()) this->Step(run);
         }
         catch (const std::exception& exception)
@@ -522,8 +598,61 @@ namespace DevTools::Workbench::Bench::System
         if (steady_clock::now() - run.LastStateWrite >= k_StateInterval) this->WriteState(run);
     }
 
+    auto BenchUIService::DrawFilmQueue() -> void
+    {
+        ImGui::SeparatorText("Record films");
+
+        const FilmQueueStatus films{ m_FilmQueueStore.GetStatus() };
+
+        if (films.IsWorking)
+        {
+            StatusGuiService::DrawChip(films.IsCancelled ? "Cancelling" : "Running", StatusKind::Active);
+            ImGui::SameLine();
+            ImGui::TextWrapped("Film %zu of %zu: %s", films.Current + 1, films.Jobs.size(), films.Jobs[films.Current].Message.c_str());
+
+            if (ImGui::Button("Cancel films")) m_FilmQueueStore.Cancel();
+            StatusGuiService::ShowTooltip("Leaves the film that is playing and does not open the rest.");
+        }
+        else
+        {
+            const DisabledScope scenario{ m_BenchUIStore.IsScenarioRunning(), "A bench scenario is running" };
+
+            ImGui::InputTextMultiline("##FilmPaths", m_FilmPaths.data(), m_FilmPaths.size(), ImVec2{ -1.0f, ImGui::GetTextLineHeight() * k_FilmLines });
+            scenario.Tooltip("Path of a film (.mov) per line, from any folder.");
+
+            ImGui::SetNextItemWidth(k_FilmMinutesWidth);
+            ImGui::InputInt("minutes per film", &m_FilmMinutes, 0);
+            m_FilmMinutes = std::clamp(m_FilmMinutes, 1, static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(k_MaxFilmLimit).count()));
+            scenario.Tooltip("A film that takes longer is left, and the next one goes on.");
+
+            ImGui::SameLine();
+            if (ImGui::Button("Record films"))
+            {
+                FilmQueueRequest request{ .Id = "workbench", .IsRecording = true, .Limit = std::chrono::minutes{ m_FilmMinutes } };
+                std::istringstream input{ m_FilmPaths.data() };
+                for (std::string line{}; std::getline(input, line);)
+                {
+                    const std::string file{ Trim(line) };
+                    if (!file.empty()) request.Films.emplace_back(std::u8string{ file.begin(), file.end() });
+                }
+                m_FilmQueueStore.Request(std::move(request));
+            }
+            scenario.Tooltip("Opens each film from the menus of MCC, records its .gmatch at the speed of Films above, and leaves it. MCC keeps 12 films: the "
+                "ones of yours it would delete are first copied to the ArtemisFilmBackup folder of LOCALAPPDATA.");
+        }
+
+        for (const FilmJob& job : films.Jobs)
+        {
+            StatusGuiService::DrawChip(std::string{ ToText(job.State) }.c_str(), ToKind(job.State));
+            ImGui::SameLine();
+            ImGui::TextWrapped("%s  %s", ToUtf8(job.Film.filename()).c_str(), job.Message.c_str());
+        }
+    }
+
     auto BenchUIService::Draw() -> void
     {
+        this->DrawFilmQueue();
+
         ImGui::SeparatorText("Test bench");
 
         if (!m_BenchUIStore.IsEnabled())
@@ -619,7 +748,8 @@ namespace DevTools::Workbench::Bench::System
             run.Reports.push_back(BenchMatchReport{ .Index = i + 1, .Name = match.Name, .Config = match.Config });
         }
 
-        if (!problem.empty() || run.Scenario->Matches.empty())
+        const bool isEmpty{ run.Scenario->Matches.empty() && !run.Scenario->FilmSpeed };
+        if (!problem.empty() || isEmpty)
         {
             run.Message = problem.empty() ? "The scenario has no matches." : problem;
             m_Log.Message("[BenchUIService] WARNING: Scenario {} rejected: {}", run.Scenario->Id, run.Message);
@@ -630,7 +760,15 @@ namespace DevTools::Workbench::Bench::System
 
         m_Log.Message("[BenchUIService] INFO: Scenario {} ({}) started, {} matches.", run.Scenario->Id, run.Scenario->Name,
             run.Scenario->Matches.size());
-        this->WriteReport(run, false);
+
+        if (run.Scenario->FilmSpeed)
+        {
+            m_FilmSpeedStore.SetRequestedSpeed(*run.Scenario->FilmSpeed);
+            m_Log.Message("[BenchUIService] INFO: Speed of the films asked: x{:g} (0 = the one of the theater).", *run.Scenario->FilmSpeed);
+        }
+
+        if (run.Scenario->Matches.empty()) this->FinishScenario(run);
+        else this->WriteReport(run, false);
     }
 
     auto BenchUIService::Parse(std::string_view text, BenchScenario& scenario) const -> std::string
@@ -663,6 +801,15 @@ namespace DevTools::Workbench::Bench::System
             if (key == "match")
             {
                 scenario.Matches.push_back(BenchMatch{ .Name = std::string{ value } });
+                continue;
+            }
+
+            if (key == "film_speed")
+            {
+                const auto speed{ ParseNumber<float>(value) };
+                const bool isSpeed{ speed && (*speed == 0.0f || (*speed >= k_MinFilmSpeed && *speed <= k_MaxFilmSpeed)) };
+                if (!isSpeed) return fail(std::format("film_speed takes 0 or a number from {:g} to {:g}", k_MinFilmSpeed, k_MaxFilmSpeed));
+                scenario.FilmSpeed = speed;
                 continue;
             }
 
@@ -1752,40 +1899,60 @@ namespace DevTools::Workbench::Bench::System
             decision == SkipDecision::Stale ? "not this scenario" : "unreadable", Trim(text), run.Scenario->Id);
     }
 
-    auto BenchUIService::TakeLobby(BenchRun& run) -> void
+    auto BenchUIService::TakeOpenRequests(BenchRun& run) -> void
     {
         if (steady_clock::now() - run.LastLobbyCheck < k_SkipInterval) return;
 
         run.LastLobbyCheck = steady_clock::now();
 
-        const path file{ m_BenchUIStore.GetFolder() / k_LobbyFileName };
+        if (const auto cancel{ this->TakeOpenRequest(run, k_FilmCancelFileName) }; !cancel.empty())
+        {
+            m_FilmQueueStore.Cancel();
+            m_Log.Message("[BenchUIService] INFO: The films were cancelled.");
+        }
+
+        if (const auto lobby{ this->TakeOpenRequest(run, k_LobbyFileName) }; !lobby.empty())
+        {
+            if (m_LobbyOpenStore.Request(lobby.front())) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", lobby.front());
+            else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", lobby.front());
+        }
+
+        if (const auto lines{ this->TakeOpenRequest(run, k_FilmFileName) }; !lines.empty())
+        {
+            auto films{ FilmQueueService::ParseRequest(lines) };
+            if (films && m_FilmQueueStore.Request(std::move(*films))) m_Log.Message("[BenchUIService] INFO: {} films requested ({}).", lines.size() - 2, lines.front());
+            else m_Log.Message("[BenchUIService] WARNING: Film request {} dropped, it is unreadable or another one is being served.", lines.front());
+        }
+    }
+
+    auto BenchUIService::TakeOpenRequest(const BenchRun& run, std::string_view fileName) -> std::vector<std::string>
+    {
+        const path file{ m_BenchUIStore.GetFolder() / fileName };
         std::error_code error{};
 
-        if (!std::filesystem::exists(file, error)) return;
+        if (!std::filesystem::exists(file, error)) return {};
 
-        std::string text{};
+        std::vector<std::string> lines{};
         {
             std::ifstream input{ file };
-            text.assign(std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{});
+            for (std::string line{}; std::getline(input, line);) lines.emplace_back(Trim(line));
         }
 
         const std::filesystem::file_time_type writeTime{ std::filesystem::last_write_time(file, error) };
         const bool isOld{ error || writeTime < m_StartTime };
 
         // A file that cannot be deleted would be taken again and again: it is not a request until it is gone.
-        if (!std::filesystem::remove(file, error)) return;
+        if (!std::filesystem::remove(file, error)) return {};
 
-        const std::string id{ Trim(text) };
+        const bool isReadable{ !lines.empty() && !std::ranges::contains(lines, std::string{}) && !lines.front().contains(' ') };
+        const bool isBusy{ m_FilmQueueStore.IsWorking() && fileName != k_FilmCancelFileName };
+        const char* problem{ isOld ? "left by another run" : run.Scenario.has_value() ? "a scenario is running" : isBusy ? "a film is being opened"
+            : !isReadable ? "unreadable" : nullptr };
 
-        if (id.empty() || id.contains(' ') || isOld || run.Scenario.has_value())
-        {
-            m_Log.Message("[BenchUIService] WARNING: Lobby request dropped ({}), read \"{}\".",
-                isOld ? "left by another run" : run.Scenario.has_value() ? "a scenario is running" : "unreadable", id);
-            return;
-        }
+        if (problem == nullptr) return lines;
 
-        if (m_LobbyOpenStore.Request(id)) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", id);
-        else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", id);
+        m_Log.Message("[BenchUIService] WARNING: Request of {} dropped ({}), read \"{}\".", fileName, problem, lines.empty() ? std::string{} : lines.front());
+        return {};
     }
 
     auto BenchUIService::CancelRemaining(BenchRun& run) -> void
@@ -2058,13 +2225,15 @@ namespace DevTools::Workbench::Bench::System
         const std::string text{ std::format("{{\"heartbeat\":\"{}\",\"lobbyReady\":{},\"phase\":\"{}\",\"scenario\":\"{}\","
             "\"match\":\"{}\",\"matchIndex\":{},\"matchCount\":{},\"tick\":{},\"engineStarts\":{},\"engineDestroys\":{},"
             "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"lobbyOpen\":{{\"id\":\"{}\",\"state\":\"{}\",\"message\":\"{}\"}},"
+            "\"film\":{},"
             "\"message\":\"{}\",\"configs\":{}}}",
             UtcNow(), m_MatchCycleStore.IsLobbyOpen(), hasScenario ? ToText(run.Phase) : "Waiting",
             hasScenario ? JsonEscape(run.Scenario->Id) : "", report != nullptr ? JsonEscape(report->Name) : "",
             hasScenario ? index + 1 : 0, run.Reports.size(), report != nullptr ? report->Ticks : 0,
             m_MatchCycleStore.GetEngineStarts(), m_MatchCycleStore.GetEngineDestroys(),
             JsonEscape(m_MatchConfigStore.GetLastLaunch()), JsonEscape(m_MatchCycleStore.GetLastLeave()),
-            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message), JsonEscape(status),
+            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message),
+            ToJson(m_FilmQueueStore.GetStatus()), JsonEscape(status),
             ToJson(m_MatchConfigService.ListConfigs())) };
 
         this->WriteFile(m_BenchUIStore.GetFolder() / "state.json", text);

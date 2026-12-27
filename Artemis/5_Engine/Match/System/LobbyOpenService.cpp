@@ -7,12 +7,14 @@ import std;
 
 namespace
 {
+    using Engine::Match::Type::FilmProbe::OpenTheatreFunction;
     using Engine::Match::Type::LobbyOpen::FindDefaultMapsFunction;
     using Engine::Match::Type::LobbyOpen::IsGameInstalledFunction;
     using Engine::Match::Type::LobbyOpen::LobbyOpenAction;
     using Engine::Match::Type::LobbyOpen::LobbyOpenFacts;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenStep;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
     using Engine::Match::Type::LobbyOpen::MapRange;
     using Engine::Match::Type::LobbyProbe::GetSessionMapFunction;
     using Engine::Match::Type::LobbyProbe::OpenCustomGamesFunction;
@@ -22,6 +24,8 @@ namespace
 
     using Engine::Base::Host::Type::k_HostModuleName;
     using Engine::Match::Type::k_PreGameLifecycleState;
+    using Engine::Match::Type::FilmProbe::k_OpenTheatrePrologue;
+    using Engine::Match::Type::FilmProbe::k_OpenTheatreRva;
     using Engine::Match::Type::LobbyOpen::k_ActivePhase;
     using Engine::Match::Type::LobbyOpen::k_ActiveUser;
     using Engine::Match::Type::LobbyOpen::k_ControllerSize;
@@ -44,9 +48,11 @@ namespace
     using Engine::Match::Type::LobbyOpen::k_NoWaitingUser;
     using Engine::Match::Type::LobbyOpen::k_PressStartScreen;
     using Engine::Match::Type::LobbyOpen::k_PressStartState;
+    using Engine::Match::Type::LobbyOpen::k_QuietTime;
     using Engine::Match::Type::LobbyOpen::k_ReachInstallId;
     using Engine::Match::Type::LobbyOpen::k_ReachTitle;
     using Engine::Match::Type::LobbyOpen::k_SquadHostStates;
+    using Engine::Match::Type::LobbyOpen::k_TheatreState;
     using Engine::Match::Type::LobbyOpen::k_WaitingUserRva;
     using Engine::Match::Type::LobbyProbe::k_ControllerTitleOffset;
     using Engine::Match::Type::LobbyProbe::k_GetSessionMapPrologue;
@@ -59,15 +65,11 @@ namespace
     using Engine::Match::Type::LobbyProbe::k_StartSignInPrologue;
     using Engine::Match::Type::LobbyProbe::k_StartSignInRva;
 
-    using std::chrono::milliseconds;
     using std::chrono::seconds;
     using std::chrono::steady_clock;
 
     // Time limit of a request, from when the tool made it. By hand the whole way took about 45 s with the boot (2026-12-22).
     constexpr seconds k_RequestTimeout{ 150 };
-
-    // How long MCC must be quiet in a screen before the call that belongs to it.
-    constexpr milliseconds k_QuietTime{ 1000 };
 
     // Sign ins asked for at most, and how long each one has to leave "press start". By hand it took 4 s.
     constexpr std::uint32_t k_MaxSignIns{ 2 };
@@ -75,24 +77,6 @@ namespace
 
     // How long MCC has to show the lobby after the click. By hand it took 51 ms.
     constexpr seconds k_LobbyTimeout{ 20 };
-
-    auto IsQuietIn(const ProbeSnapshot& snapshot, std::int32_t state) -> bool
-    {
-        return snapshot.Current == ProbeState{ .Id = state, .Phase = k_ActivePhase } && snapshot.Pending.Id == 0;
-    }
-
-    auto IsDialogOpen(const LobbyOpenFacts& facts) -> bool
-    {
-        return std::ranges::any_of(facts.Screens, [](const std::string& screen) { return screen.ends_with(k_DialogScreenSuffix); });
-    }
-
-    // return: The fields that explain why a request does not advance.
-    auto DescribePlace(const ProbeSnapshot& snapshot) -> std::string
-    {
-        return std::format("ui {}/{}, ui pending {}, lobby mode {}, lifecycle {}, squad {}, sign in {}/{}, online {}", snapshot.Current.Id,
-            snapshot.Current.Phase, snapshot.Pending.Id, snapshot.Squad.Mode, snapshot.Lifecycle, snapshot.SquadState,
-            snapshot.SignInState, snapshot.SignInRunning, snapshot.OnlineState);
-    }
 
     auto Fail(std::string message) -> LobbyOpenStep
     {
@@ -130,12 +114,17 @@ namespace Engine::Match::System
             return false;
         }
 
+        // Without it the lobby can be opened all the same.
+        const std::uintptr_t openTheatre{ m_AOBService.FindFunctionAtRva(k_OpenTheatrePrologue, k_OpenTheatreRva, k_LobbyProbeWindow,
+            k_HostModuleName) };
+
         this->SetFunctions(LobbyOpenFunctions{ .ModuleBase = openCustomGames - k_OpenCustomGamesRva,
             .StartSignIn = reinterpret_cast<StartSignInFunction>(startSignIn),
             .OpenCustomGames = reinterpret_cast<OpenCustomGamesFunction>(openCustomGames),
             .GetSessionMap = reinterpret_cast<GetSessionMapFunction>(getSessionMap),
             .FindDefaultMaps = reinterpret_cast<FindDefaultMapsFunction>(findDefaultMaps),
-            .IsGameInstalled = reinterpret_cast<IsGameInstalledFunction>(isGameInstalled) });
+            .IsGameInstalled = reinterpret_cast<IsGameInstalledFunction>(isGameInstalled),
+            .OpenTheatre = reinterpret_cast<OpenTheatreFunction>(openTheatre) });
         return true;
     }
 
@@ -173,7 +162,13 @@ namespace Engine::Match::System
 
         if (m_Progress.Number != request->Number) m_Progress = LobbyOpenProgress{ .Number = request->Number };
 
-        LobbyOpenStep step{ LobbyOpenService::Decide(this->ReadFacts(), request->Time, steady_clock::now(), m_Progress) };
+        if (request->Target == LobbyOpenTarget::Theatre && m_Functions.OpenTheatre == nullptr)
+        {
+            m_LobbyOpenStore.SetProgress(LobbyOpenState::Failed, "The function of MCC that opens the Theater was not found.");
+            return;
+        }
+
+        LobbyOpenStep step{ LobbyOpenService::Decide(this->ReadFacts(request->Target), request->Time, steady_clock::now(), m_Progress) };
 
         // Looked at only here, because it calls MCC. The request waits until nothing is missing or its time ends.
         if (step.Action == LobbyOpenAction::OpenLobby)
@@ -190,31 +185,34 @@ namespace Engine::Match::System
         }
 
         if (step.Action == LobbyOpenAction::SignIn) this->SignIn();
-        else if (step.Action == LobbyOpenAction::OpenLobby) this->OpenLobby();
+        else if (step.Action == LobbyOpenAction::OpenLobby) this->OpenLobby(request->Target);
     }
 
     auto LobbyOpenService::Decide(const LobbyOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
         LobbyOpenProgress& progress) -> LobbyOpenStep
     {
         const ProbeSnapshot& snapshot{ facts.Snapshot };
+        const bool isTheatre{ facts.Target == LobbyOpenTarget::Theatre };
+        const std::string_view goal{ isTheatre ? "the Theater" : "the lobby" };
 
         if (facts.IsLobbyReady)
         {
-            return { .Action = LobbyOpenAction::None, .State = LobbyOpenState::Ready, .Message = "The custom games lobby of Reach is open." };
+            return { .Action = LobbyOpenAction::None, .State = LobbyOpenState::Ready,
+                .Message = isTheatre ? "The Theater is open." : "The custom games lobby of Reach is open." };
         }
 
         if (now - requestTime >= k_RequestTimeout)
         {
-            return Fail(std::format("MCC did not reach the lobby in {} s. {} ({}).", k_RequestTimeout.count(), progress.Waiting,
-                DescribePlace(snapshot)));
+            return Fail(std::format("MCC did not reach {} in {} s. {} ({}).", goal, k_RequestTimeout.count(), progress.Waiting,
+                LobbyOpenService::DescribePlace(snapshot)));
         }
 
         if (progress.IsLobbyCalled)
         {
-            if (now - progress.LobbyCallTime < k_LobbyTimeout) return Wait("Reach chosen, waiting for the lobby.");
+            if (now - progress.LobbyCallTime < k_LobbyTimeout) return Wait(std::format("Button pressed, waiting for {}.", goal));
 
-            return Fail(std::format("MCC did not open the lobby {} s after choosing Reach ({}).", k_LobbyTimeout.count(),
-                DescribePlace(snapshot)));
+            return Fail(std::format("MCC did not open {} {} s after its button ({}).", goal, k_LobbyTimeout.count(),
+                LobbyOpenService::DescribePlace(snapshot)));
         }
 
         const LobbyOpenPlace place{ LobbyOpenService::FindPlace(facts) };
@@ -234,7 +232,7 @@ namespace Engine::Match::System
                 return Wait("Press start asks whether to activate another user, answer it by hand.");
             }
 
-            if (IsDialogOpen(facts)) return Wait("A dialog of MCC is open, close it by hand.");
+            if (LobbyOpenService::IsDialogOpen(facts.Screens)) return Wait("A dialog of MCC is open, close it by hand.");
 
             return Wait(isSigningIn ? "Signing in." : "Waiting for \"press start\" or the main menu.");
         }
@@ -243,14 +241,14 @@ namespace Engine::Match::System
 
         if (place == LobbyOpenPlace::MainMenu)
         {
-            return { .Action = LobbyOpenAction::OpenLobby, .State = LobbyOpenState::Working, .Message = "Main menu, choosing Reach." };
+            return { .Action = LobbyOpenAction::OpenLobby, .State = LobbyOpenState::Working, .Message = std::format("Main menu, opening {}.", goal) };
         }
 
         if (isSigningIn) return Wait("Signing in.");
 
         if (progress.SignInCount >= k_MaxSignIns)
         {
-            return Fail(std::format("MCC is still in \"press start\" after {} sign ins ({}).", k_MaxSignIns, DescribePlace(snapshot)));
+            return Fail(std::format("MCC is still in \"press start\" after {} sign ins ({}).", k_MaxSignIns, LobbyOpenService::DescribePlace(snapshot)));
         }
 
         return { .Action = LobbyOpenAction::SignIn, .State = LobbyOpenState::Working, .Message = "Press start, signing in." };
@@ -261,9 +259,9 @@ namespace Engine::Match::System
         const ProbeSnapshot& snapshot{ facts.Snapshot };
         const auto isOpen{ [&](std::string_view screen) { return std::ranges::find(facts.Screens, screen) != facts.Screens.end(); } };
 
-        if (IsDialogOpen(facts)) return LobbyOpenPlace::None;
+        if (LobbyOpenService::IsDialogOpen(facts.Screens)) return LobbyOpenPlace::None;
 
-        if (facts.CanSignIn && !facts.IsUserWaiting && IsQuietIn(snapshot, k_PressStartState) && isOpen(k_PressStartScreen)
+        if (facts.CanSignIn && !facts.IsUserWaiting && LobbyOpenService::IsQuietIn(snapshot, k_PressStartState) && isOpen(k_PressStartScreen)
             && snapshot.SignInState == 0 && snapshot.SignInRunning == 0)
         {
             return LobbyOpenPlace::PressStart;
@@ -271,10 +269,8 @@ namespace Engine::Match::System
 
         // MCC only stays in the main menu with a user signed in, so the state says that too. The mode says that the squad has properties,
         // which the click writes without looking.
-        const bool isHost{ std::ranges::find(k_SquadHostStates, snapshot.SquadState) != k_SquadHostStates.end() };
-
-        if (facts.CanOpenLobby && IsQuietIn(snapshot, k_MainMenuState) && isOpen(k_MainMenuScreen)
-            && snapshot.Lifecycle == k_PreGameLifecycleState && isHost && snapshot.Squad.Mode == k_MainMenuMode)
+        if (facts.CanOpenLobby && LobbyOpenService::IsQuietIn(snapshot, k_MainMenuState) && isOpen(k_MainMenuScreen)
+            && LobbyOpenService::IsHostInMenus(snapshot) && snapshot.Squad.Mode == k_MainMenuMode)
         {
             return LobbyOpenPlace::MainMenu;
         }
@@ -282,7 +278,30 @@ namespace Engine::Match::System
         return LobbyOpenPlace::None;
     }
 
-    auto LobbyOpenService::ReadFacts() const -> LobbyOpenFacts
+    auto LobbyOpenService::IsQuietIn(const ProbeSnapshot& snapshot, std::int32_t state) -> bool
+    {
+        return snapshot.Current == ProbeState{ .Id = state, .Phase = k_ActivePhase } && snapshot.Pending.Id == 0;
+    }
+
+    auto LobbyOpenService::IsHostInMenus(const ProbeSnapshot& snapshot) -> bool
+    {
+        return snapshot.Lifecycle == k_PreGameLifecycleState
+            && std::ranges::find(k_SquadHostStates, snapshot.SquadState) != k_SquadHostStates.end();
+    }
+
+    auto LobbyOpenService::IsDialogOpen(std::span<const std::string> screens) -> bool
+    {
+        return std::ranges::any_of(screens, [](const std::string& screen) { return screen.ends_with(k_DialogScreenSuffix); });
+    }
+
+    auto LobbyOpenService::DescribePlace(const ProbeSnapshot& snapshot) -> std::string
+    {
+        return std::format("ui {}/{}, ui pending {}, lobby mode {}, lifecycle {}, squad {}, sign in {}/{}, online {}", snapshot.Current.Id,
+            snapshot.Current.Phase, snapshot.Pending.Id, snapshot.Squad.Mode, snapshot.Lifecycle, snapshot.SquadState,
+            snapshot.SignInState, snapshot.SignInRunning, snapshot.OnlineState);
+    }
+
+    auto LobbyOpenService::ReadFacts(LobbyOpenTarget target) const -> LobbyOpenFacts
     {
         const auto readGlobal{ [&](std::uint32_t rva) { return m_MemoryReaderService.Read<std::uintptr_t>(m_Functions.ModuleBase, rva); } };
 
@@ -294,8 +313,11 @@ namespace Engine::Match::System
         const bool isUserWaiting{ m_MemoryReaderService.Read<std::uint8_t>(m_Functions.ModuleBase, k_IsUserWaitingRva) != 0
             && m_MemoryReaderService.Read<std::int64_t>(m_Functions.ModuleBase, k_WaitingUserRva) == k_NoWaitingUser };
 
-        return LobbyOpenFacts{ .Snapshot = m_LobbyProbeService.ReadSnapshot(m_Functions.ModuleBase, m_Functions.GetSessionMap),
-            .Screens = m_LobbyProbeService.ReadScreens(m_Functions.ModuleBase), .IsLobbyReady = m_MatchCycleStore.IsLobbyOpen(),
+        const ProbeSnapshot snapshot{ m_LobbyProbeService.ReadSnapshot(m_Functions.ModuleBase, m_Functions.GetSessionMap) };
+        const bool isReady{ target == LobbyOpenTarget::Theatre ? LobbyOpenService::IsQuietIn(snapshot, k_TheatreState) : m_MatchCycleStore.IsLobbyOpen() };
+
+        return LobbyOpenFacts{ .Snapshot = snapshot, .Screens = m_LobbyProbeService.ReadScreens(m_Functions.ModuleBase), .Target = target,
+            .IsLobbyReady = isReady,
             .IsUserWaiting = isUserWaiting, .CanSignIn = readGlobal(k_SignInRva) != 0,
             .CanOpenLobby = isInstallerReady && readGlobal(k_MapCatalogRva) != 0 && readGlobal(k_GameConfigurationRva) != 0 };
     }
@@ -329,7 +351,7 @@ namespace Engine::Match::System
         }
     }
 
-    auto LobbyOpenService::OpenLobby() -> void
+    auto LobbyOpenService::OpenLobby(LobbyOpenTarget target) -> void
     {
         m_Progress.IsLobbyCalled = true;
         m_Progress.LobbyCallTime = steady_clock::now();
@@ -338,7 +360,8 @@ namespace Engine::Match::System
         std::memcpy(controller.data() + k_ControllerTitleOffset, &k_ReachTitle, sizeof(k_ReachTitle));
 
         m_IsCalling = true;
-        m_Functions.OpenCustomGames(controller.data(), 0, 0);
+        if (target == LobbyOpenTarget::Theatre) m_Functions.OpenTheatre(controller.data());
+        else m_Functions.OpenCustomGames(controller.data(), 0, 0);
         m_IsCalling = false;
     }
 }

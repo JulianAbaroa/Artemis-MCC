@@ -121,6 +121,8 @@
     <ClCompile Include="Thread\System\AI\AIThread.ixx" />
     <ClCompile Include="Thread\System\Bench\BenchThread.cpp" />
     <ClCompile Include="Thread\System\Bench\BenchThread.ixx" />
+    <ClCompile Include="Thread\System\Film\FilmThread.cpp" />
+    <ClCompile Include="Thread\System\Film\FilmThread.ixx" />
     <ClCompile Include="Thread\System\Bridge\BridgeThread.cpp" />
     <ClCompile Include="Thread\System\Bridge\BridgeThread.ixx" />
     <ClCompile Include="Thread\System\Dump\DumpThread.cpp" />

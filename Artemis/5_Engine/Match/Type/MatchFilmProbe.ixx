@@ -100,6 +100,7 @@ export namespace Engine::Match::Type::FilmProbe
     inline constexpr std::size_t k_LoaderTargetOffset{ 0x2BFD8 };
     inline constexpr std::size_t k_LoaderPhaseOffset{ 0x2BFDC };
     inline constexpr std::int32_t k_InGameLoaderPhase{ 2 };
+    inline constexpr std::int32_t k_ClosingLoaderPhase{ 3 };
 
     // Configuration of the game MCC launches: its mode, and the path of the film as a string of MCC.
     inline constexpr std::size_t k_GameModeOffset{ 0x64 };
@@ -149,9 +150,7 @@ export namespace Engine::Match::Type::FilmProbe
     inline constexpr std::uint32_t k_FilmReadRva{ 0x276EF3C };
     inline constexpr std::uint32_t k_FilmRequiredRva{ 0x278E390 };
     inline constexpr std::uint32_t k_FilmFrameRva{ 0x275A228 };
-    // The speed (0 = paused, and at the end of the film), and who wrote it.
-    inline constexpr std::uint32_t k_FilmScaleRva{ 0x278EE3C };
-    inline constexpr std::uint32_t k_FilmScaleSourceRva{ 0x278EE40 };
+    // note: The speed and who wrote it are in Engine.Base.Film.Type.
     inline constexpr std::uint32_t k_FilmIsLeavingRva{ 0x278EE42 };
     // The frame a jump goes to and the index of a forced one. -1 without a jump.
     inline constexpr std::uint32_t k_FilmSeekFrameRva{ 0x278EE48 };

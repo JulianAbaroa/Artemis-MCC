@@ -49,6 +49,9 @@
     <Filter Include="Thread\System\Bench">
       <UniqueIdentifier>{ca8dcaa5-2c43-5d53-bd5d-96ae7a816d1d}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Thread\System\Film">
+      <UniqueIdentifier>{75e121b5-d590-43c3-b3aa-46d7614ff3c4}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Thread\System\Bridge">
       <UniqueIdentifier>{c1b07f9a-a369-5752-aca6-e24d07731e77}</UniqueIdentifier>
     </Filter>
@@ -80,6 +83,12 @@
     </ClCompile>
     <ClCompile Include="Thread\System\Bench\BenchThread.ixx">
       <Filter>Thread\System\Bench</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Film\FilmThread.cpp">
+      <Filter>Thread\System\Film</Filter>
+    </ClCompile>
+    <ClCompile Include="Thread\System\Film\FilmThread.ixx">
+      <Filter>Thread\System\Film</Filter>
     </ClCompile>
     <ClCompile Include="Thread\System\Bridge\BridgeThread.cpp">
       <Filter>Thread\System\Bridge</Filter>

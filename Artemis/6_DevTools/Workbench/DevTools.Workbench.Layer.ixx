@@ -98,7 +98,7 @@ export namespace DevTools::Workbench
                 engine.m_MatchConfigService, engine.m_MapVariantCatalogService, engine.m_MapVariantDecodeStore, engine.m_LocalUserStore,
                 engine.m_VirtualInputStore, engine.m_PlayerActionStore,
                 engine.m_BotStore, engine.m_MatchSetupService, engine.m_MatchCycleStore, engine.m_BridgeService, exportLayer.m_TickStore, m_SimulationUIStore,
-                m_TickDumpUIStore, m_BenchUIStore),
+                m_TickDumpUIStore, m_BenchUIStore, engine.m_FilmSpeedStore),
             m_TickDumpUIService(service.m_Log, service.m_SettingsStore, map.m_FileStore, exportLayer.m_FlatService,
                 m_TickDumpUIStore),
             m_LogsUIService(service.m_SettingsStore, service.m_LogsStore, m_LogsUIStore),
@@ -106,7 +106,7 @@ export namespace DevTools::Workbench
                 engine.m_LocalUserStore, engine.m_PlayerActionStore, engine.m_VirtualInputStore, engine.m_LifecycleStore,
                 engine.m_MatchConfigStore, engine.m_MatchCycleStore, engine.m_MatchConfigService, engine.m_MapVariantDecodeStore, engine.m_MatchSetupService,
                 engine.m_PresetService, engine.m_MapVariantService, exportLayer.m_TickStore, m_TickDumpUIStore, service.m_TelemetryStore, engine.m_BridgeService, m_BenchUIStore, viewer.m_DirectorStore,
-                engine.m_LocalSpawnStore, engine.m_AnnouncerStore, engine.m_LobbyOpenStore),
+                engine.m_LocalSpawnStore, engine.m_AnnouncerStore, engine.m_LobbyOpenStore, engine.m_FilmQueueStore, engine.m_FilmSpeedStore),
             m_OracleUIService(service.m_Log, service.m_SettingsStore, service.m_ObservedPlayerStore, engine.m_OracleStore, resolved.m_Raycaster, m_OracleUIStore)
         {
             // The raycast oracle saves its rays and period (DA0272), never whether it runs.

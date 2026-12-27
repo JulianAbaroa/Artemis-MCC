@@ -5,6 +5,7 @@
 import Common.Log.System;
 import Common.Log.Type;
 import Services.Settings.State;
+import Engine.Base.Film.Type;
 import Engine.Base.Memory.System;
 import Engine.Match.Type;
 import Engine.Match.System;
@@ -40,7 +41,7 @@ namespace
     using Engine::Match::Type::FilmProbe::k_FilmProbeSwitchFile;
     using Engine::Match::Type::FilmProbe::k_FilmReadRva;
     using Engine::Match::Type::FilmProbe::k_FilmRequiredRva;
-    using Engine::Match::Type::FilmProbe::k_FilmScaleRva;
+    using Engine::Base::Film::Type::k_FilmScaleRva;
     using Engine::Match::Type::LobbyOpen::k_GameConfigurationRva;
     using Engine::Match::Type::FilmProbe::k_LoaderRva;
     using Engine::Match::Type::FilmProbe::k_MaxProbeFilms;

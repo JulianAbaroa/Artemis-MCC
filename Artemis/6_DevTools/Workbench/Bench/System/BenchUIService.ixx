@@ -5,6 +5,7 @@ import Services.Logs.State;
 import Services.Settings.State;
 import Services.Telemetry.State;
 import Engine.Base.Audio.State;
+import Engine.Base.Film.State;
 import Engine.Base.Memory.State;
 import Engine.Base.Memory.System;
 import Engine.Base.Host.State;
@@ -47,6 +48,7 @@ export namespace DevTools::Workbench::Bench::System
         using PlayerActionStore = Engine::Control::Input::State::PlayerActionStore;
         using VirtualInputStore = Engine::Control::Input::State::VirtualInputStore;
         using LifecycleStore = Engine::Base::Lifecycle::State::LifecycleStore;
+        using FilmQueueStore = Engine::Match::State::FilmQueueStore;
         using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
         using MapVariantDecodeStore = Engine::Match::State::MapVariantDecodeStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
@@ -64,6 +66,7 @@ export namespace DevTools::Workbench::Bench::System
 
         using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using AnnouncerStore = Engine::Base::Audio::State::AnnouncerStore;
+        using FilmSpeedStore = Engine::Base::Film::State::FilmSpeedStore;
 
         using DirectorStore = DevTools::Viewer::Director::State::DirectorStore;
 
@@ -85,7 +88,8 @@ export namespace DevTools::Workbench::Bench::System
             MatchConfigService& matchConfigService, MapVariantDecodeStore& mapVariantDecodeStore, MatchSetupService& matchSetupService,
             PresetService& presetService, MapVariantService& mapVariantService, TickStore& tickStore, TickDumpUIStore& tickDumpUIStore,
             TelemetryStore& telemetryStore, BridgeService& bridgeService, BenchUIStore& benchUIStore, DirectorStore& directorStore,
-            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore, LobbyOpenStore& lobbyOpenStore) :
+            LocalSpawnStore& localSpawnStore, AnnouncerStore& announcerStore, LobbyOpenStore& lobbyOpenStore, FilmQueueStore& filmQueueStore,
+            FilmSpeedStore& filmSpeedStore) :
             m_LogsStore(logsStore), m_Log(log), m_SettingsStore(settingsStore), m_TelemetryStore(telemetryStore),
             m_BridgeService(bridgeService),
             m_MemoryReaderService(memoryReaderService), m_LocalUserStore(localUserStore), m_PlayerActionStore(playerActionStore),
@@ -95,7 +99,7 @@ export namespace DevTools::Workbench::Bench::System
             m_PresetService(presetService),
             m_MapVariantService(mapVariantService), m_TickStore(tickStore), m_TickDumpUIStore(tickDumpUIStore),
             m_BenchUIStore(benchUIStore), m_DirectorStore(directorStore), m_LocalSpawnStore(localSpawnStore),
-            m_AnnouncerStore(announcerStore), m_LobbyOpenStore(lobbyOpenStore) {}
+            m_AnnouncerStore(announcerStore), m_LobbyOpenStore(lobbyOpenStore), m_FilmQueueStore(filmQueueStore), m_FilmSpeedStore(filmSpeedStore) {}
         ~BenchUIService() = default;
 
         BenchUIService(const BenchUIService&) = delete;
@@ -137,7 +141,14 @@ export namespace DevTools::Workbench::Bench::System
         LocalSpawnStore& m_LocalSpawnStore;
         AnnouncerStore& m_AnnouncerStore;
         LobbyOpenStore& m_LobbyOpenStore;
-        // When the bench started. A lobby request older than it was for another MCC.
+        FilmQueueStore& m_FilmQueueStore;
+        FilmSpeedStore& m_FilmSpeedStore;
+
+        // What the user writes in DrawFilmQueue: a path per line, and the minutes each film has. UI only.
+        std::array<char, 32768> m_FilmPaths{};
+        int m_FilmMinutes{ 60 };
+
+        // When the bench started. A request to open the lobby or a film older than it was for another MCC.
         std::filesystem::file_time_type m_StartTime{};
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).
         EveryTickDemandToken m_EveryTickDemand{};
@@ -207,10 +218,17 @@ export namespace DevTools::Workbench::Bench::System
         // finds. A request for another scenario, or one that does not read, is dropped with a WARNING. A request that applies sets IsCancelled.
         auto TakeCancel(BenchRun& run) -> void;
 
-        // Looks for the request of Tools/game.py to open the custom games lobby, at most twice a second, and deletes the file it finds. It is the
-        // only thing that asks for it: MCC opened by hand is never navigated. Dropped with a WARNING while a scenario runs, or if
-        // it was written before the bench started.
-        auto TakeLobby(BenchRun& run) -> void;
+        // Looks for the requests of Tools/game.py to open the custom games lobby or films of the Theater, or to cancel these (BOT4), at most twice a second.
+        // Only they and the button of DrawFilmQueue ask for it: MCC opened by hand is never navigated.
+        auto TakeOpenRequests(BenchRun& run) -> void;
+
+        // Takes one of those requests and deletes its file. Dropped with a WARNING while a scenario runs or a film is being opened, or if it was written
+        // before the bench started.
+        // return: The lines of the file, the first one the id of the request. Empty if there is nothing to serve.
+        auto TakeOpenRequest(const BenchRun& run, std::string_view fileName) -> std::vector<std::string>;
+
+        // Draws the films the user wants to record one after the other, and how the last ones went (BOT4). It works without the bench too.
+        auto DrawFilmQueue() -> void;
 
         // Marks the matches not played yet with the end "cancelled" (result ok, no checks) and moves past the last one.
         auto CancelRemaining(BenchRun& run) -> void;
