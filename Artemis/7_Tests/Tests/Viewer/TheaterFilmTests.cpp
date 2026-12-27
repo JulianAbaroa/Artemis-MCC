@@ -460,6 +460,8 @@ TEST(TheaterFilmTests, FrameByFrameEveryImageIsOneOfTheVideoHoweverLongItTakes)
     const double length{ stage.m_Store.GetPlayback().Length };
     double last{ stage.Seconds() };
     std::size_t images{ 0 };
+    // note: The last image has just come, and the next one is not due before its time.
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 17 });
     while (last + step < length)
     {
         stage.Frame(std::chrono::milliseconds{ images % 5 == 0 ? 40 : 17 });
@@ -518,11 +520,13 @@ TEST(TheaterFilmTests, FrameByFrameAGameAtTwiceTheRateShowsEachImageTwice)
     std::map<double, std::size_t> frames{};
     const std::chrono::duration<double> period{ 0.5 / static_cast<double>(k_VideoRate) };
     const auto start{ std::chrono::steady_clock::now() };
-    for (int frame{ 1 }; frame <= 120; ++frame)
+    // The images begin anywhere between two frames, and the first ones only bring them to one.
+    constexpr int k_Settling{ 60 };
+    for (int frame{ 1 }; frame <= k_Settling + 120; ++frame)
     {
         while (std::chrono::steady_clock::now() - start < period * frame) std::this_thread::yield();
         stage.Frame(std::chrono::microseconds{ 0 });
-        ++frames[stage.Seconds()];
+        if (frame > k_Settling) ++frames[stage.Seconds()];
     }
 
     // The image at each end is cut, and a machine at work may be late now and then.
@@ -564,6 +568,8 @@ TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
     const double step{ 1.0 / static_cast<double>(k_VideoRate) };
     double video{ stage.Seconds() };
     ASSERT_LT(video, 0.4);
+    // note: The last image has just come, and the next one is not due before its time.
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 17 });
     while (video + step < 1.0 - 1e-6)
     {
         stage.Frame(std::chrono::milliseconds{ 17 });

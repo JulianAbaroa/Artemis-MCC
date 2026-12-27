@@ -76,6 +76,9 @@ namespace
     // The speed of a video is taken over this much of it, in seconds.
     constexpr double k_SpeedSeconds{ 0.05 };
 
+    // Frame by frame, the part of its distance to the frame it went out in that an image moves the next ones (one of this many). Small, so the rate stays the one of the video.
+    constexpr int k_ImagePull{ 50 };
+
     constexpr double k_BytesPerMegabyte{ 1048576.0 };
 
     // return: The name of a speed in the log.
@@ -887,8 +890,10 @@ namespace DevTools::Viewer::Theater::System
         m_Ready.pop_front();
         m_ShownSeconds = next->Seconds;
         ++m_Tally.NewFrames;
-        // A late image does not make the next ones come sooner to catch up.
-        m_NextImage = (now - m_NextImage > m_ImagePeriod ? now : m_NextImage) + m_ImagePeriod;
+        // A late image does not make the next ones come sooner to catch up. The others move a little towards the frame they went out in, so in a game at a multiple of the
+        // rate of the video the images end in the middle of its frames, and not between two, where any delay changes how many frames each one has.
+        const auto late{ now - m_NextImage };
+        m_NextImage = (late > m_ImagePeriod ? now : m_NextImage + late / k_ImagePull) + m_ImagePeriod;
         return next;
     }
 
