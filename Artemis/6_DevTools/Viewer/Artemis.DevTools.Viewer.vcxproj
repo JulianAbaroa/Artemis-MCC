@@ -207,8 +207,14 @@
     <ClCompile Include="Recap\System\RecapFiles.ixx" />
     <ClCompile Include="Hud\System\Recap\RecapService.cpp" />
     <ClCompile Include="Hud\System\Recap\RecapService.ixx" />
+    <ClCompile Include="Hud\System\Recap\RecapShapes.cpp" />
+    <ClCompile Include="Hud\System\Recap\RecapShapes.ixx" />
+    <ClCompile Include="Hud\System\Recap\RecapBoard.cpp" />
+    <ClCompile Include="Hud\System\Recap\RecapBoard.ixx" />
     <ClCompile Include="Recap\System\RecapTracks.cpp" />
     <ClCompile Include="Recap\System\RecapTracks.ixx" />
+    <ClCompile Include="Recap\System\RecapStory.cpp" />
+    <ClCompile Include="Recap\System\RecapStory.ixx" />
     <ClCompile Include="Recap\Type\DevTools.Viewer.Recap.Type.ixx" />
     <ClCompile Include="Roster\System\RosterOrder.cpp" />
     <ClCompile Include="Roster\System\RosterOrder.ixx" />

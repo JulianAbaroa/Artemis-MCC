@@ -333,6 +333,8 @@ export namespace DevTools::Viewer::Theater::Type
         // The last TheaterHold::Serial the clock was moved for, and whether the poses of the place it went to are not all in memory yet.
         std::uint64_t HoldSerial{ 0 };
         bool IsWaitingForPoses{ false };
+        // Seconds of the runs per second of the video.
+        double Speed{ 1.0 };
     };
 
     // Where the image on screen is in the film that is loaded, for what is drawn over it (the match recap).
@@ -342,6 +344,9 @@ export namespace DevTools::Viewer::Theater::Type
         std::filesystem::path MatchFile{};
         // None while no pose of the film was seen yet.
         std::optional<std::uint32_t> Tick{};
+        // Seconds of the film per second of the video, and whether it is over and stays at its end.
+        double Speed{ 1.0 };
+        bool IsOver{ false };
     };
 
     // What the render thread leaves to the thread of the player: the last frame of the game and how many came since the player took one.

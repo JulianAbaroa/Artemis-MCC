@@ -369,6 +369,17 @@ TEST(TheaterFilmTests, TheTickIsTheOneOfTheGhostsOnScreenAndTheWorldIsLoose)
     EXPECT_TRUE(isLoose(shown->Ghosts[2]));
     EXPECT_EQ(shown->Ghosts[2].Objects.size(), 2u);
 
+    // The recap goes with the speed of the image, and knows when the film stays at its end.
+    EXPECT_EQ(service.GetFilmTick()->Speed, 1.0);
+    EXPECT_FALSE(service.GetFilmTick()->IsOver);
+    store.ChangeControls([](TheaterControls& each) {
+        each.Speed = 4.0f;
+        each.IsLoop = false;
+    });
+    ASSERT_TRUE(until([&]() { return service.GetFilmTick()->IsOver; }));
+    EXPECT_EQ(service.GetFilmTick()->Speed, 4.0);
+    EXPECT_EQ(service.GetFilmTick()->Tick, k_LastTick);
+
     // With the ghosts hidden it is the one of the player, and none without the film.
     store.ChangeControls([](TheaterControls& each) { each.IsShowGhosts = false; });
     ASSERT_TRUE(until([&]() { const auto now{ ghosts.ShareIfNewer(0) }; return !now || now->Ghosts.empty(); }));

@@ -7,6 +7,7 @@ import std;
 namespace
 {
     using Common::Math::Type::Vec2;
+    using DevTools::Viewer::Recap::Type::RecapStroke;
     using DevTools::Viewer::Recap::Type::RibbonPoint;
     using DevTools::Viewer::Recap::Type::RibbonVertex;
 
@@ -15,6 +16,8 @@ namespace
     // How many times its half width a corner of the ribbon may reach.
     constexpr float k_MaxMiter{ 2.0f };
     constexpr float k_MinLength{ 1e-3f };
+    // A piece of a dashed line longer than this, in pixels, is of a point far out of the screen and is not drawn.
+    constexpr float k_MaxDashed{ 8192.0f };
     // Width of the edge that fades, in pixels.
     constexpr float k_SoftEdge{ 1.0f };
 
@@ -73,11 +76,6 @@ namespace DevTools::Viewer::Recap::System
     {
         if (points.size() < 2) return {};
 
-        const float half{ (std::max)(width, 1.0f) * 0.5f };
-        const float core{ (std::max)(half - k_SoftEdge * 0.5f, 0.0f) };
-        const float edge{ half + k_SoftEdge * 0.5f };
-        const float fade{ (std::clamp)(width, 0.0f, 1.0f) };
-
         std::vector<RibbonVertex> vertices{};
         vertices.reserve(points.size() * k_RibbonSides);
 
@@ -87,7 +85,12 @@ namespace DevTools::Viewer::Recap::System
             const std::optional<Vec2> after{ i + 1 < points.size() ? NormalOf(points[i].Position, points[i + 1].Position) : std::nullopt };
             const Vec2 side{ before && after ? MiterOf(*before, *after) : after.value_or(before.value_or(Vec2{ 0.0f, 1.0f })) };
             const Vec2& at{ points[i].Position };
-            const float alpha{ points[i].Strength * fade };
+
+            const float wide{ width * points[i].Width };
+            const float half{ (std::max)(wide, 1.0f) * 0.5f };
+            const float core{ (std::max)(half - k_SoftEdge * 0.5f, 0.0f) };
+            const float edge{ half + k_SoftEdge * 0.5f };
+            const float alpha{ points[i].Strength * std::clamp(wide, 0.0f, 1.0f) };
 
             vertices.push_back(RibbonVertex{ .Position = { at.X + side.X * edge, at.Y + side.Y * edge }, .Alpha = 0.0f });
             vertices.push_back(RibbonVertex{ .Position = { at.X + side.X * core, at.Y + side.Y * core }, .Alpha = alpha });
@@ -98,5 +101,42 @@ namespace DevTools::Viewer::Recap::System
         }
 
         return vertices;
+    }
+
+    auto MakeDashes(std::span<const Vec2> points, float on, float off) -> std::vector<RecapStroke>
+    {
+        std::vector<RecapStroke> strokes{};
+        if (on <= 0.0f || off <= 0.0f) return strokes;
+
+        bool isOn{ true };
+        float left{ on };
+        for (std::size_t i{ 1 }; i < points.size(); ++i)
+        {
+            const Vec2& from{ points[i - 1] };
+            const Vec2& to{ points[i] };
+            const float length{ std::sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y)) };
+            if (length < k_MinLength || length > k_MaxDashed) continue;
+
+            const auto at = [&from, &to, length](float distance) -> Vec2
+            {
+                return Vec2{ from.X + (to.X - from.X) * distance / length, from.Y + (to.Y - from.Y) * distance / length };
+            };
+
+            float walked{ 0.0f };
+            while (length - walked > k_MinLength)
+            {
+                const float step{ (std::min)(left, length - walked) };
+                if (isOn) strokes.push_back(RecapStroke{ .From = at(walked), .To = at(walked + step) });
+
+                walked += step;
+                left -= step;
+                if (left > k_MinLength) continue;
+
+                isOn = !isOn;
+                left = isOn ? on : off;
+            }
+        }
+
+        return strokes;
     }
 }

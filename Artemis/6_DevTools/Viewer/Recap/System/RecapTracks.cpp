@@ -4,6 +4,7 @@ import :Tracks;
 import Common.Engine.Type;
 import Common.Math.Type;
 import Common.Math.System;
+import Common.Semantic.Type;
 import Blam.Layout.MatchFile.Type;
 import std;
 
@@ -11,24 +12,34 @@ namespace
 {
     using Common::Math::Type::Vec3;
     using Common::Math::System::Distance;
+    using Common::Semantic::Type::FlagState;
+    using DevTools::Viewer::Recap::Type::RecapCross;
+    using DevTools::Viewer::Recap::Type::RecapDeath;
     using DevTools::Viewer::Recap::Type::RecapDot;
+    using DevTools::Viewer::Recap::Type::RecapFlag;
+    using DevTools::Viewer::Recap::Type::RecapFlagPoint;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
+    using DevTools::Viewer::Recap::Type::RecapFlagTrack;
     using DevTools::Viewer::Recap::Type::RecapFrame;
     using DevTools::Viewer::Recap::Type::RecapMatch;
     using DevTools::Viewer::Recap::Type::RecapPlayerSample;
     using DevTools::Viewer::Recap::Type::RecapPoint;
+    using DevTools::Viewer::Recap::Type::RecapRoute;
     using DevTools::Viewer::Recap::Type::RecapSample;
     using DevTools::Viewer::Recap::Type::RecapTrack;
     using DevTools::Viewer::Recap::Type::RecapTrail;
     using DevTools::Viewer::Recap::Type::TrailPoint;
 
+    using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
     using Blam::Layout::MatchFile::Type::k_NoSlot;
+    using Blam::Layout::MatchFile::Type::k_NoValue;
     using DevTools::Viewer::Recap::Type::k_JumpNeighborFactor;
     using DevTools::Viewer::Recap::Type::k_JumpSpeed;
     using DevTools::Viewer::Recap::Type::k_MaxGapDistance;
     using DevTools::Viewer::Recap::Type::k_MaxGapTicks;
+    using DevTools::Viewer::Recap::Type::k_SameVehicleDistance;
     using DevTools::Viewer::Recap::Type::k_TeleportSpeed;
 
     auto Lerp(const Vec3& a, const Vec3& b, float fraction) -> Vec3
@@ -126,6 +137,64 @@ namespace
 
         flush();
     }
+
+    // A living player in a vehicle.
+    struct Rider
+    {
+        RecapDot Dot{};
+        std::uint32_t Vehicle{ k_NoHandle };
+        std::uint16_t Seat{ k_NoValue };
+    };
+
+    // Adds one dot for each vehicle, the one of its first seat, with the flag anybody in it carries.
+    auto AppendVehicles(std::vector<RecapDot>& out, std::vector<Rider>& riders) -> void
+    {
+        std::ranges::stable_sort(riders, {}, &Rider::Seat);
+
+        const std::size_t first{ out.size() };
+        std::vector<std::uint32_t> vehicles{};
+        for (const Rider& rider : riders)
+        {
+            std::size_t same{ 0 };
+            while (same < vehicles.size())
+            {
+                const RecapDot& other{ out[first + same] };
+                const bool isNear{ Distance(other.Position, rider.Dot.Position) < k_SameVehicleDistance };
+                if (other.Team == rider.Dot.Team && (vehicles[same] == rider.Vehicle || isNear)) break;
+                ++same;
+            }
+
+            if (same == vehicles.size())
+            {
+                vehicles.push_back(rider.Vehicle);
+                out.push_back(rider.Dot);
+            }
+            else if (rider.Dot.Flag) out[first + same].Flag = rider.Dot.Flag;
+        }
+    }
+
+    // Adds each flag at the tick, where its carrier is drawn when somebody has it.
+    auto AppendFlags(RecapFrame& frame, const std::vector<RecapFlagTrack>& flags, const std::vector<Rider>& riders, std::uint32_t tick) -> void
+    {
+        for (const RecapFlagTrack& track : flags)
+        {
+            const auto after{ std::ranges::upper_bound(track.Points, tick, {}, &RecapFlagPoint::Tick) };
+            if (after == track.Points.begin()) continue;
+
+            const RecapFlagPoint& point{ *std::prev(after) };
+            RecapFlag flag{ .Owner = track.Owner, .Position = point.State == FlagState::Home ? track.Stand : point.Position, .IsHome = point.State == FlagState::Home };
+
+            if (point.State == FlagState::Carried)
+            {
+                const auto walker{ std::ranges::find(frame.Dots, point.CarrierSlot, &RecapDot::Slot) };
+                const auto rider{ std::ranges::find(riders, point.CarrierSlot, [](const Rider& each) { return each.Dot.Slot; }) };
+                if (walker != frame.Dots.end()) flag.Position = walker->Position;
+                else if (rider != riders.end()) flag.Position = rider->Dot.Position;
+            }
+
+            frame.Flags.push_back(flag);
+        }
+    }
 }
 
 namespace DevTools::Viewer::Recap::System
@@ -144,7 +213,8 @@ namespace DevTools::Viewer::Recap::System
             {
                 if (player.Slot == k_NoSlot) continue;
 
-                RecapPoint point{ .Tick = sample.Tick, .Position = player.Position, .Biped = player.Biped, .Team = player.Team };
+                RecapPoint point{ .Tick = sample.Tick, .Position = player.Position, .Biped = player.Biped, .Team = player.Team, .Aim = player.Aim,
+                    .Vehicle = player.Vehicle, .Seat = player.Seat };
 
                 const auto carried{ std::ranges::find(sample.Flags, player.Slot, &RecapFlagSample::CarrierSlot) };
                 if (carried != sample.Flags.end()) point.Flag = carried->Owner;
@@ -165,9 +235,10 @@ namespace DevTools::Viewer::Recap::System
         return tracks;
     }
 
-    auto MakeRecapFrame(const RecapMatch& match, std::uint32_t tick, float trailTicks) -> RecapFrame
+    auto MakeRecapFrame(const RecapMatch& match, std::uint32_t tick, float trailTicks, float crossTicks) -> RecapFrame
     {
         RecapFrame frame{};
+        std::vector<Rider> riders{};
 
         for (const RecapTrack& track : match.Tracks)
         {
@@ -182,12 +253,29 @@ namespace DevTools::Viewer::Recap::System
             // note: With nothing to join it to, the last point of a life or of a side of a teleport holds until the sample after it.
             if (isMoving || tick - before.Tick < k_MatchSampleEveryTicks)
             {
-                frame.Dots.push_back(RecapDot{ .Slot = track.Slot,
-                    .Position = isMoving ? PositionAt(before, points[next], static_cast<double>(tick)) : before.Position,
-                    .Team = before.Team, .Flag = before.Flag });
+                const RecapDot dot{ .Slot = track.Slot, .Position = isMoving ? PositionAt(before, points[next], static_cast<double>(tick)) : before.Position,
+                    .Team = before.Team, .Flag = before.Flag, .Aim = before.Aim, .IsVehicle = before.Vehicle != k_NoHandle };
+                if (dot.IsVehicle) riders.push_back(Rider{ .Dot = dot, .Vehicle = before.Vehicle, .Seat = before.Seat });
+                else frame.Dots.push_back(dot);
             }
 
             if (trailTicks > 0.0f) AppendTrails(frame.Trails, points, next, tick, trailTicks);
+        }
+
+        // The flags are placed before the riders are joined: the one that carries it is there with its slot.
+        AppendFlags(frame, match.Flags, riders, tick);
+        AppendVehicles(frame.Dots, riders);
+
+        frame.Deaths = static_cast<std::size_t>(std::ranges::upper_bound(match.Deaths, tick, {}, &RecapDeath::Tick) - match.Deaths.begin());
+        frame.Routes = static_cast<std::size_t>(std::ranges::upper_bound(match.Routes, tick, {}, &RecapRoute::LastTick) - match.Routes.begin());
+
+        for (std::size_t i{ frame.Deaths }; i > 0; --i)
+        {
+            const RecapDeath& death{ match.Deaths[i - 1] };
+            const float age{ static_cast<float>(tick - death.Tick) };
+            if (age >= crossTicks) break;
+
+            frame.Crosses.push_back(RecapCross{ .Position = death.Position, .Team = death.Team, .Age = age / crossTicks });
         }
 
         return frame;

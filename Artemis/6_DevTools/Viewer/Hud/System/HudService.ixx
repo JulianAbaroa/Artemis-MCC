@@ -10,6 +10,8 @@ export import :FixtureLabels;
 export import :ObsLabels;
 export import :AgentInteractionLabels;
 export import :Labels;
+export import :RecapShapes;
+export import :RecapBoard;
 export import :Recap;
 export import :AgentStrip;
 

@@ -144,6 +144,11 @@ export namespace DevTools::Viewer::Options::Type
         RecapPlayers,
         RecapTrails,
         RecapCarrier,
+        RecapFlags,
+        RecapDeaths,
+        RecapRoutes,
+        RecapBoard,
+        RecapTimeline,
 
         Count
     };
@@ -174,14 +179,15 @@ export namespace DevTools::Viewer::Options::Type
         VelocityArrowSeconds,
         AnnouncerVolume,
 
-        RecapDotSize,
+        RecapDim,
+        RecapPlayerSize,
         RecapPlayersOpacity,
         RecapTrailSeconds,
         RecapTrailWidth,
         RecapTrailOpacity,
         RecapCarrierWidth,
         RecapCarrierOpacity,
-        RecapIconSize,
+        RecapFlagSize,
         TopDownFov,
 
         Count
@@ -323,7 +329,7 @@ export namespace DevTools::Viewer::Options::Type
         { Layer::EngineInteraction, "LayerEngineInteraction", "Engine interaction (local player)",
             "What the game engine offers the local player to interact with: the highlighted object, the melee and aim targets and the arrows to them. It is not what an agent perceives (that is the Agent interaction block of Perception).", Level::Off },
         { Layer::Recap, "LayerRecap", "Match recap",
-            "The recap of a whole match over its film, from the file of the match: the players, their trails and who carries a flag. In 2D over the frame, so no roof hides a player, with whatever camera there is. Nothing is drawn until a match is loaded." },
+            "The recap of a whole match over its film, from the file of the match: the players and their trails, the flags with the ways they were taken, the deaths, the scoreboard and the bar of the match. In 2D over the frame, so no roof hides a player, with whatever camera there is. Nothing is drawn until a match is loaded." },
     } };
 
     inline constexpr std::array<FlagInfo, k_FlagCount> k_Flags
@@ -587,13 +593,28 @@ export namespace DevTools::Viewer::Options::Type
             "Draws every icon of the Viewer in a row 3 world units in front of the camera, at the Icon size, with the shield and the health cycling from empty to full. It needs no agent, no Views and no Perception level, only the master Draw overlay. To check that the icon pass draws.", false },
 
         { Flag::RecapPlayers, Group::Layers, Layer::Recap, Level::Custom, "RecapPlayers", "Players",
-            "A dot in the color of the team on each living player.", true },
+            "An arrow in the color of the team on each living player, that points where it looks. Who is in a vehicle is not drawn: the vehicle has one icon, whoever is in it.", true },
 
         { Flag::RecapTrails, Group::Layers, Layer::Recap, Level::Custom, "RecapTrails", "Trails",
             "A thin line behind each player that fades with time. It is cut at a teleport, a death and a respawn.", true },
 
         { Flag::RecapCarrier, Group::Layers, Layer::Recap, Level::Custom, "RecapCarrier", "Flag carrier",
-            "The player with a flag has a bigger dot, a thicker trail and the flag over it, in the color of the team it was taken from. Off, it is one more player.", true },
+            "The player with a flag is bigger and has a thicker trail. Off, it is one more player.", true },
+
+        { Flag::RecapFlags, Group::Layers, Layer::Recap, Level::Custom, "RecapFlags", "Flags",
+            "Each flag in a hexagon in the color of its team. Away from its stand it is bigger and stands over its place.", true },
+
+        { Flag::RecapDeaths, Group::Layers, Layer::Recap, Level::Custom, "RecapDeaths", "Deaths",
+            "A thin cross where somebody dies, that shrinks in less than a second of video, and a small dot that stays, in the color of who died.", true },
+
+        { Flag::RecapRoutes, Group::Layers, Layer::Recap, Level::Custom, "RecapRoutes", "Routes of the flag",
+            "The way of each run with a flag once it is over, in the color of who ran: a faint line, or a dashed one that shines at first when it ended in a capture.", true },
+
+        { Flag::RecapBoard, Group::Layers, Layer::Recap, Level::Custom, "RecapBoard", "Scoreboard",
+            "At the top: the score, the kills and the deaths of each team, the clock of the match and how fast it goes. Kills of a team mate do not count, nor those of who is away from the keyboard.", true },
+
+        { Flag::RecapTimeline, Group::Layers, Layer::Recap, Level::Custom, "RecapTimeline", "Bar of the match",
+            "At the bottom: how much of the match has gone, with a dot at each of its best plays, and the name of the one that goes on.", true },
     } };
 
     inline constexpr std::array<ScalarInfo, k_ScalarCount> k_Scalars
@@ -649,29 +670,32 @@ export namespace DevTools::Viewer::Options::Type
         { Scalar::AnnouncerVolume, Group::Camera, Layer::Count, "AnnouncerVolume", "Announcer volume",
             "Volume of the announcer of the match (\"Flag stolen\", \"Capture the flag\", the start of the round), from 0 to 100. It does not change the other effects. At 100 the game is left untouched.", 100.0f, 0.0f, 100.0f, "%.0f%%" },
 
-        { Scalar::RecapDotSize, Group::Layers, Layer::Recap, "RecapDotSize", "Player size (px)",
-            "Diameter of the dot of a player, in pixels at 1080 of frame height. It does not depend on how far the camera is. The one of the flag carrier is a third bigger.", 9.0f, 2.0f, 48.0f, "%.1f" },
+        { Scalar::RecapDim, Group::Layers, Layer::Recap, "RecapDim", "Background dimming",
+            "How much the picture of the game goes to a dark grey under the recap. 0 leaves it as it is.", 0.5f, 0.0f, 0.9f, "%.2f" },
+
+        { Scalar::RecapPlayerSize, Group::Layers, Layer::Recap, "RecapPlayerSize", "Player size (px)",
+            "Length of the arrow of a player, in pixels at 1080 of frame height. It does not depend on how far the camera is. The one of the flag carrier is a quarter bigger.", 22.0f, 6.0f, 88.0f, "%.0f" },
 
         { Scalar::RecapPlayersOpacity, Group::Layers, Layer::Recap, "RecapPlayersOpacity", "Player opacity",
-            "Opacity of the dots of the players.", 1.0f, 0.0f, 1.0f, "%.2f" },
+            "Opacity of the players and the vehicles.", 1.0f, 0.0f, 1.0f, "%.2f" },
 
-        { Scalar::RecapTrailSeconds, Group::Layers, Layer::Recap, "RecapTrailSeconds", "Trail length (s)",
-            "How many seconds of the match a trail goes back, the one of the flag carrier too. A film that plays faster needs more to look as long.", 6.0f, 0.0f, 120.0f, "%.1f" },
+        { Scalar::RecapTrailSeconds, Group::Layers, Layer::Recap, "RecapTrailLeastSeconds", "Least trail length (s)",
+            "How many seconds of the match a trail goes back at least, the one of the flag carrier too. When the match plays faster they are longer, up to 14 seconds, so they look the same. 0 draws none.", 2.5f, 0.0f, 120.0f, "%.1f" },
 
-        { Scalar::RecapTrailWidth, Group::Layers, Layer::Recap, "RecapTrailWidth", "Trail width (px)",
-            "Width of the trail of a player, in pixels at 1080 of frame height.", 2.0f, 0.5f, 16.0f, "%.1f" },
+        { Scalar::RecapTrailWidth, Group::Layers, Layer::Recap, "RecapTrailThickness", "Trail width (px)",
+            "Width of the trail of a player where it is newest, in pixels at 1080 of frame height. It gets thinner to its end.", 6.0f, 0.5f, 16.0f, "%.1f" },
 
-        { Scalar::RecapTrailOpacity, Group::Layers, Layer::Recap, "RecapTrailOpacity", "Trail opacity",
-            "Opacity of the trail of a player where it is newest.", 0.6f, 0.0f, 1.0f, "%.2f" },
+        { Scalar::RecapTrailOpacity, Group::Layers, Layer::Recap, "RecapTrailStrength", "Trail opacity",
+            "Opacity of the trails of the players. They fade to their end by themselves.", 0.85f, 0.0f, 1.0f, "%.2f" },
 
-        { Scalar::RecapCarrierWidth, Group::Layers, Layer::Recap, "RecapCarrierWidth", "Carrier trail width (px)",
-            "Width of the trail of the flag carrier, in pixels at 1080 of frame height.", 5.0f, 0.5f, 32.0f, "%.1f" },
+        { Scalar::RecapCarrierWidth, Group::Layers, Layer::Recap, "RecapCarrierThickness", "Carrier trail width (px)",
+            "Width of the trail of the flag carrier where it is newest, in pixels at 1080 of frame height.", 11.0f, 0.5f, 32.0f, "%.1f" },
 
         { Scalar::RecapCarrierOpacity, Group::Layers, Layer::Recap, "RecapCarrierOpacity", "Carrier opacity",
-            "Opacity of the dot, the flag and the trail of the flag carrier.", 1.0f, 0.0f, 1.0f, "%.2f" },
+            "Opacity of the flag carrier and of its trail.", 1.0f, 0.0f, 1.0f, "%.2f" },
 
-        { Scalar::RecapIconSize, Group::Layers, Layer::Recap, "RecapIconSize", "Flag size (px)",
-            "Side of the flag over its carrier, in pixels at 1080 of frame height.", 26.0f, 8.0f, 96.0f, "%.0f" },
+        { Scalar::RecapFlagSize, Group::Layers, Layer::Recap, "RecapFlagSize", "Flag size (px)",
+            "Height of the hexagon of a flag, in pixels at 1080 of frame height. At its stand it is a little smaller, and away from it a little bigger.", 34.0f, 10.0f, 120.0f, "%.0f" },
 
         { Scalar::TopDownFov, Group::Director, Layer::Count, "TopDownFieldOfView", "Top-down field of view (deg)",
             "Vertical field of view of the shot Add top-down makes. The camera does not move: a wider one shows more ground and smaller. With 48 every place where somebody was in the films tried is in the picture.", 48.0f, 30.0f, 90.0f, "%.0f" },

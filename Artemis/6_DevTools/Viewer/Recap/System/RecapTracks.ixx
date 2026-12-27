@@ -11,5 +11,6 @@ export namespace DevTools::Viewer::Recap::System
 
     // return: What the recap shows at the tick. It depends on nothing else, so a pause, another speed or a seek need no care.
     // param trailTicks: How far back the trails go. 0 gives none.
-    auto MakeRecapFrame(const Recap::Type::RecapMatch& match, std::uint32_t tick, float trailTicks) -> Recap::Type::RecapFrame;
+    // param crossTicks: How long the cross of a death is there. 0 gives none.
+    auto MakeRecapFrame(const Recap::Type::RecapMatch& match, std::uint32_t tick, float trailTicks, float crossTicks = 0.0f) -> Recap::Type::RecapFrame;
 }

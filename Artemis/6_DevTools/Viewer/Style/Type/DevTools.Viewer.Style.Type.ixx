@@ -34,6 +34,18 @@ export namespace DevTools::Viewer::Style::Type
     inline constexpr Color k_TeamPink{ 1.000f, 0.310f, 0.627f };
     inline constexpr Color k_TeamNeutral{ 0.500f, 0.500f, 0.500f };
 
+    // The match recap (BOT6): muted teams, the gold of the plays, the dark around what is drawn, the panels with their edge, the words, and the grey the picture
+    // of the game is mixed with so it goes back.
+    inline constexpr Color k_RecapRed{ 0.86f, 0.30f, 0.26f };
+    inline constexpr Color k_RecapBlue{ 0.36f, 0.62f, 0.90f };
+    inline constexpr Color k_RecapGold{ 0.93f, 0.80f, 0.46f };
+    inline constexpr Color k_RecapDark{ 0.03f, 0.04f, 0.06f };
+    inline constexpr Color k_RecapPanel{ 0.045f, 0.06f, 0.085f };
+    inline constexpr Color k_RecapBorder{ 0.75f, 0.83f, 0.92f };
+    inline constexpr Color k_RecapText{ 0.85f, 0.87f, 0.90f };
+    inline constexpr Color k_RecapTextDim{ 0.75f, 0.78f, 0.82f };
+    inline constexpr Color k_RecapDim{ 0.12f, 0.12f, 0.12f };
+
     inline constexpr Color k_AimModelTarget{ 0.3f, 1.0f, 0.3f };
     inline constexpr Color k_AimHeadshotTarget{ 1.0f, 0.85f, 0.2f };
     inline constexpr Color k_AimCollRegion{ 0.2f, 0.6f, 1.0f };
@@ -141,5 +153,13 @@ export namespace DevTools::Viewer::Style::Type
         case Team::Neutral:
         default:            return k_TeamNeutral;
         }
+    }
+
+    // return: The color of the team in the match recap.
+    constexpr auto ColorOfRecapTeam(Common::Team::Type::Team team) -> Color
+    {
+        if (team == Common::Team::Type::Team::Red) return k_RecapRed;
+        if (team == Common::Team::Type::Team::Blue) return k_RecapBlue;
+        return ColorOfTeam(team);
     }
 }

@@ -2,6 +2,7 @@
 
 import Common.Log.System;
 import Common.Math.Type;
+import Common.Semantic.Type;
 import Common.Team.Type;
 import Services.Settings.State;
 import Blam.Layout.MatchFile.Type;
@@ -18,22 +19,31 @@ import std;
 namespace
 {
     using Common::Log::System::Log;
+    using Common::Math::Type::Vec2;
     using Common::Math::Type::Vec3;
+    using Common::Semantic::Type::Event;
+    using Common::Semantic::Type::FlagState;
     using Common::Team::Type::Team;
     using Services::Settings::State::SettingsStore;
     using DevTools::Viewer::Recap::State::RecapStore;
     using Tests::Support::Log::CollectingSink;
+    using Blam::Layout::MatchFile::Type::MatchEventRow;
     using Blam::Layout::MatchFile::Type::MatchFlagRow;
     using Blam::Layout::MatchFile::Type::MatchMeta;
     using Blam::Layout::MatchFile::Type::MatchPlayerRow;
+    using Blam::Layout::MatchFile::Type::MatchRecording;
     using Blam::Layout::MatchFile::Type::MatchSample;
+    using Blam::Layout::MatchFile::Type::MatchSampleIndex;
     using Blam::Layout::MatchFile::Type::MatchWriterState;
     using DevTools::Viewer::Recap::System::ListRecapFiles;
+    using DevTools::Viewer::Recap::System::MakeDashes;
     using DevTools::Viewer::Recap::System::MakeRecapMatch;
     using DevTools::Viewer::Recap::System::MakeRecapFrame;
     using DevTools::Viewer::Recap::System::MakeRecapTracks;
     using DevTools::Viewer::Recap::System::MakeRibbon;
+    using DevTools::Viewer::Recap::System::PlayAt;
     using DevTools::Viewer::Recap::System::RecapReaderService;
+    using DevTools::Viewer::Recap::System::ScoreAt;
     using DevTools::Viewer::Recap::System::ThinRibbon;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
     using DevTools::Viewer::Recap::Type::RecapFrame;
@@ -87,6 +97,56 @@ namespace
     }
 
     constexpr float k_Dead{ std::numeric_limits<float>::quiet_NaN() };
+
+    // A match of two teams made sample by sample (10 per second), with the flag of Red at 0, 0, 0. Slot 0 is Red and slot 1 is Blue. Both walk, so they count.
+    struct Script
+    {
+        MatchRecording Recording{};
+
+        // Adds the samples of some seconds.
+        auto Play(float seconds, const std::function<void(std::uint32_t tick, std::array<MatchPlayerRow, 2>& players, MatchFlagRow& flag)>& change = {}, std::array<std::int16_t, 2> score = {}) -> void
+        {
+            for (int i{ 0 }; i < static_cast<int>(seconds * 10.0f); ++i)
+            {
+                const std::uint32_t tick{ static_cast<std::uint32_t>(Recording.Samples.size()) * k_MatchSampleEveryTicks };
+                std::array<MatchPlayerRow, 2> players{};
+                for (std::uint8_t slot{ 0 }; slot < 2; ++slot)
+                {
+                    players[slot] = MatchPlayerRow{ .Slot = slot, .Team = slot, .Bits = 3, .Connection = 1, .Position = { static_cast<float>(tick) / 60.0f, 50.0f * slot, 1.0f },
+                        .Aim = { 0, 32767, 0 }, .Biped = k_Biped + slot };
+                }
+
+                MatchFlagRow flag{ .BaseTeam = 0 };
+                if (change) change(tick, players, flag);
+
+                Recording.Samples.push_back(MatchSampleIndex{ .Row = { .Tick = tick, .PlayerCount = 2, .FlagCount = 1, .Score = score }, .FirstPlayer = static_cast<std::uint32_t>(Recording.Players.size()),
+                    .FirstFlag = static_cast<std::uint32_t>(Recording.Flags.size()) });
+                Recording.Players.insert(Recording.Players.end(), players.begin(), players.end());
+                Recording.Flags.push_back(flag);
+            }
+        }
+
+        auto Now() const -> std::uint32_t
+        {
+            return static_cast<std::uint32_t>(Recording.Samples.size()) * k_MatchSampleEveryTicks;
+        }
+
+        auto Add(Event kind, std::uint32_t tick, std::uint8_t cause, std::uint8_t effect = k_NoSlot) -> void
+        {
+            Recording.Events.push_back(MatchEventRow{ .Tick = tick, .Kind = static_cast<std::uint8_t>(kind), .CauseSlot = cause, .EffectSlot = effect });
+        }
+
+        // Blue carries the flag of Red that many seconds, away from its stand at 2 units per second.
+        auto Carry(float seconds) -> void
+        {
+            const std::uint32_t start{ this->Now() };
+            this->Play(seconds, [start](std::uint32_t tick, std::array<MatchPlayerRow, 2>&, MatchFlagRow& flag) {
+                flag.State = static_cast<std::uint8_t>(FlagState::Carried);
+                flag.CarrierSlot = 1;
+                flag.Position = { static_cast<float>(tick - start) / 30.0f, 0.0f, 0.0f };
+            });
+        }
+    };
 }
 
 TEST(RecapTracksTests, AWalkIsOnePieceAndItsFirstPointStartsIt)
@@ -303,6 +363,190 @@ TEST(RecapRibbonTests, ThinKeepsTheEndsAndDropsWhatIsNear)
     EXPECT_FLOAT_EQ(kept[1].Strength, 1.0f);
 }
 
+TEST(RecapRibbonTests, AThinnerPointHasLessWidth)
+{
+    const std::vector<RibbonPoint> points{ RibbonPoint{ .Position = { 0.0f, 0.0f }, .Strength = 1.0f, .Width = 0.5f }, RibbonPoint{ .Position = { 10.0f, 0.0f }, .Strength = 1.0f } };
+    const std::vector<RibbonVertex> vertices{ MakeRibbon(points, 8.0f) };
+
+    ASSERT_EQ(vertices.size(), 2 * k_RibbonSides);
+    EXPECT_FLOAT_EQ(std::abs(vertices[0].Position.Y - vertices[3].Position.Y), 5.0f);
+    EXPECT_FLOAT_EQ(std::abs(vertices[4].Position.Y - vertices[7].Position.Y), 9.0f);
+}
+
+TEST(RecapRibbonTests, TheDashesGoOnAroundACorner)
+{
+    const std::vector<Vec2> corner{ Vec2{ 0.0f, 0.0f }, Vec2{ 10.0f, 0.0f }, Vec2{ 10.0f, 10.0f } };
+    const auto strokes{ MakeDashes(corner, 6.0f, 2.0f) };
+
+    // From 0 to 6, from 8 to 14 with the corner at 10, and from 16 to 20.
+    ASSERT_EQ(strokes.size(), 4u);
+    EXPECT_FLOAT_EQ(strokes[0].To.X, 6.0f);
+    EXPECT_FLOAT_EQ(strokes[1].From.X, 8.0f);
+    EXPECT_FLOAT_EQ(strokes[1].To.X, 10.0f);
+    EXPECT_FLOAT_EQ(strokes[2].To.Y, 4.0f);
+    EXPECT_FLOAT_EQ(strokes[3].From.Y, 6.0f);
+    EXPECT_FLOAT_EQ(strokes[3].To.Y, 10.0f);
+
+    EXPECT_TRUE(MakeDashes(corner, 0.0f, 2.0f).empty());
+    EXPECT_TRUE(MakeDashes({}, 6.0f, 2.0f).empty());
+
+    // A point almost behind the camera is very far out of the screen: it ends, and is not drawn.
+    const std::vector<Vec2> far{ Vec2{ 0.0f, 0.0f }, Vec2{ 3.0e7f, 1.0f }, Vec2{ 3.0e7f, 9.0f } };
+    EXPECT_LE(MakeDashes(far, 6.0f, 2.0f).size(), 2u);
+}
+
+TEST(RecapFrameTests, AVehicleIsOneIconWhoeverIsInIt)
+{
+    const auto rider = [](std::uint8_t slot, float x, std::uint32_t vehicle, std::uint16_t seat, Team team = Team::Blue) -> RecapPlayerSample
+    {
+        return RecapPlayerSample{ .Slot = slot, .Team = team, .Biped = k_Biped + slot, .Position = { x, 0.0f, 0.0f }, .Vehicle = vehicle, .Seat = seat };
+    };
+
+    // A driver, its passenger with the flag of Red, the gunner in a turret of its own, another vehicle, an enemy next to the first one, and somebody on foot there.
+    const RecapSample sample{ .Tick = 100, .Players = { rider(1, 0.4f, 7, 1), rider(2, 0.0f, 7, 0), rider(3, 1.0f, 8, 0), rider(4, 5.0f, 9, 0), rider(5, 0.2f, 10, 0, Team::Red), At(0.5f, k_Biped + 6, 6) },
+        .Flags = { RecapFlagSample{ .Owner = Team::Red, .CarrierSlot = 1 } } };
+    const RecapFrame frame{ MakeRecapFrame(MatchOf({ sample }), 100, 0.0f) };
+
+    ASSERT_EQ(frame.Dots.size(), 4u);
+    EXPECT_EQ(frame.Dots[0].Slot, 6);
+    EXPECT_FALSE(frame.Dots[0].IsVehicle);
+    EXPECT_EQ(frame.Dots[1].Slot, 2);
+    EXPECT_TRUE(frame.Dots[1].IsVehicle);
+    EXPECT_EQ(frame.Dots[1].Flag, Team::Red);
+    EXPECT_FALSE(frame.Dots[2].Flag);
+    EXPECT_EQ(frame.Dots[3].IsVehicle, true);
+}
+
+TEST(RecapStoryTests, ADeathIsAPlayerThatStopsLivingAndIsStillThere)
+{
+    Script script{};
+    script.Play(2.0f);
+    const std::uint32_t died{ script.Now() };
+    // Red dies, waits as a corpse and comes back with another biped. Blue leaves.
+    script.Play(1.0f, [](std::uint32_t, std::array<MatchPlayerRow, 2>& players, MatchFlagRow&) {
+        players[0].Bits = 1;
+        players[1].Connection = 2;
+    });
+    script.Play(1.0f, [](std::uint32_t, std::array<MatchPlayerRow, 2>& players, MatchFlagRow&) {
+        players[0].Biped = k_Biped + 50;
+        players[1].Connection = 2;
+    });
+    const RecapMatch match{ MakeRecapMatch(script.Recording) };
+
+    ASSERT_EQ(match.Deaths.size(), 1u);
+    EXPECT_EQ(match.Deaths[0].Tick, died);
+    EXPECT_EQ(match.Deaths[0].Team, Team::Red);
+    EXPECT_FLOAT_EQ(match.Deaths[0].Position.X, static_cast<float>(died - k_MatchSampleEveryTicks) / 60.0f);
+
+    EXPECT_EQ(ScoreAt(match, died - 1).Deaths, (std::array<int, 2>{ 0, 0 }));
+    EXPECT_EQ(ScoreAt(match, died).Deaths, (std::array<int, 2>{ 1, 0 }));
+
+    // Its cross is there a while and its dot stays.
+    EXPECT_TRUE(MakeRecapFrame(match, died - 1, 0.0f, 60.0f).Crosses.empty());
+    const RecapFrame half{ MakeRecapFrame(match, died + 30, 0.0f, 60.0f) };
+    ASSERT_EQ(half.Crosses.size(), 1u);
+    EXPECT_FLOAT_EQ(half.Crosses[0].Age, 0.5f);
+    const RecapFrame later{ MakeRecapFrame(match, died + 60, 0.0f, 60.0f) };
+    EXPECT_TRUE(later.Crosses.empty());
+    EXPECT_EQ(later.Deaths, 1u);
+}
+
+TEST(RecapStoryTests, TheScoreboardLeavesOutTheKillsOfATeamMateAndWhoIsAway)
+{
+    Script script{};
+    // Blue stands still the whole match.
+    const auto still = [](std::uint32_t, std::array<MatchPlayerRow, 2>& players, MatchFlagRow&) { players[1].Position = { 5.0f, 5.0f, 5.0f }; };
+    script.Play(90.0f, still, { 0, 0 });
+    script.Play(10.0f, still, { 0, 1 });
+    script.Add(Event::Kill, 600, 0, 1);
+    script.Add(Event::Kill, 1200, 0, 0);
+    script.Add(Event::Kill, 1800, 1, 0);
+    const RecapMatch match{ MakeRecapMatch(script.Recording) };
+
+    EXPECT_EQ(ScoreAt(match, 594).Kills, (std::array<int, 2>{ 0, 0 }));
+    EXPECT_EQ(ScoreAt(match, 600).Kills, (std::array<int, 2>{ 1, 0 }));
+    EXPECT_EQ(ScoreAt(match, match.LastTick).Kills, (std::array<int, 2>{ 1, 0 }));
+    EXPECT_EQ(ScoreAt(match, 5394).Points, (std::array<int, 2>{ 0, 0 }));
+    EXPECT_EQ(ScoreAt(match, 5400).Points, (std::array<int, 2>{ 0, 1 }));
+    EXPECT_EQ(ScoreAt(RecapMatch{}, 100).Tick, 0u);
+}
+
+TEST(RecapStoryTests, ARunWithTheFlagIsARouteAndACaptureIsKnownByItsEvent)
+{
+    Script script{};
+    script.Play(60.0f);
+    const std::uint32_t first{ script.Now() };
+    script.Carry(20.0f);
+    const std::uint32_t end{ script.Now() };
+    // Dropped, and back at its stand.
+    script.Play(5.0f, [](std::uint32_t, std::array<MatchPlayerRow, 2>&, MatchFlagRow& flag) {
+        flag.State = static_cast<std::uint8_t>(FlagState::Dropped);
+        flag.Position = { 40.0f, 0.0f, 0.0f };
+    });
+    script.Play(60.0f);
+    // A grab of half a second is no route.
+    script.Carry(0.5f);
+    script.Play(30.0f);
+    script.Carry(10.0f);
+    const std::uint32_t captured{ script.Now() + 60 };
+    script.Add(Event::FlagCaptured, captured, 1);
+    script.Play(60.0f);
+    const RecapMatch match{ MakeRecapMatch(script.Recording) };
+
+    ASSERT_EQ(match.Routes.size(), 2u);
+    EXPECT_EQ(match.Routes[0].FirstTick, first);
+    EXPECT_EQ(match.Routes[0].LastTick, end - k_MatchSampleEveryTicks);
+    EXPECT_EQ(match.Routes[0].FarthestTick, match.Routes[0].LastTick);
+    EXPECT_EQ(match.Routes[0].Team, Team::Blue);
+    EXPECT_FALSE(match.Routes[0].CaptureTick);
+    EXPECT_FALSE(match.Routes[0].Points[0].IsJoined);
+    EXPECT_TRUE(match.Routes[0].Points[1].IsJoined);
+    EXPECT_EQ(match.Routes[1].CaptureTick, captured);
+
+    // The route is there once it ends, and the flag goes from its stand to where it is.
+    EXPECT_EQ(MakeRecapFrame(match, end - k_MatchSampleEveryTicks - 1, 0.0f).Routes, 0u);
+    EXPECT_EQ(MakeRecapFrame(match, end, 0.0f).Routes, 1u);
+    EXPECT_TRUE(MakeRecapFrame(match, 60, 0.0f).Flags.at(0).IsHome);
+    const RecapFrame dropped{ MakeRecapFrame(match, end + 60, 0.0f) };
+    EXPECT_FALSE(dropped.Flags.at(0).IsHome);
+    EXPECT_FLOAT_EQ(dropped.Flags.at(0).Position.X, 40.0f);
+    // Carried, it is over who has it, not where the file says the object is.
+    const RecapFrame carried{ MakeRecapFrame(match, first + 60, 0.0f) };
+    EXPECT_FLOAT_EQ(carried.Flags.at(0).Position.Y, 50.0f);
+
+    // The capture is chosen and so is the run, each 9 seconds before its point.
+    ASSERT_EQ(match.Plays.size(), 2u);
+    EXPECT_EQ(match.Plays[0].Label, "Blue flag run");
+    EXPECT_EQ(match.Plays[0].FirstTick, match.Routes[0].FarthestTick - 9 * 60);
+    EXPECT_EQ(match.Plays[0].LastTick - match.Plays[0].FirstTick, 12u * 60u);
+    EXPECT_EQ(match.Plays[1].Label, "Blue captures");
+    EXPECT_EQ(PlayAt(match, match.Plays[0].FirstTick), &match.Plays[0]);
+    EXPECT_EQ(PlayAt(match, match.Plays[0].LastTick), nullptr);
+}
+
+TEST(RecapStoryTests, TheBestPlaysAreChosenApartFromEachOther)
+{
+    Script script{};
+    script.Play(400.0f);
+    const auto streak = [&script](std::uint32_t second, int kills) -> void
+    {
+        for (int i{ 0 }; i < kills; ++i) script.Add(Event::Kill, second * 60 + static_cast<std::uint32_t>(i) * 60, 1, 0);
+    };
+    // Two kills are nothing. The four at 110 are better than the three at 100, which are too near. The ones at the very start and at the end are left out.
+    streak(1, 3);
+    streak(40, 2);
+    streak(100, 3);
+    streak(110, 4);
+    streak(200, 6);
+    streak(395, 3);
+    const RecapMatch match{ MakeRecapMatch(script.Recording) };
+
+    ASSERT_EQ(match.Plays.size(), 2u);
+    EXPECT_EQ(match.Plays[0].Label, "Quad kill");
+    EXPECT_EQ(match.Plays[0].FirstTick, 110u * 60u - 150u);
+    EXPECT_EQ(match.Plays[1].Label, "6 kills");
+}
+
 TEST(RecapStoreTests, AMatchTakenOutlivesTheOneThatReplacesIt)
 {
     RecapStore store{};
@@ -492,4 +736,31 @@ TEST(RecapReaderServiceTests, AMatchIsLoadedOnItsThreadAndABadFileSaysWhy)
     EXPECT_EQ(store.GetMatch(), kept);
 
     std::filesystem::remove_all(folder);
+}
+
+// The numbers of the story of the matches of this PC, to compare with other readers of the same files. Prints no names of players.
+TEST(DISABLED_RecapMeasure, TheMatchesOfThisPc)
+{
+    std::size_t size{};
+    std::array<char, 1024> storage{};
+    if (getenv_s(&size, storage.data(), storage.size(), "ARTEMIS_RECAP_FOLDER") != 0 || size == 0) GTEST_SKIP() << "No ARTEMIS_RECAP_FOLDER.";
+
+    for (const auto& file : ListRecapFiles(std::filesystem::path{ storage.data() }))
+    {
+        std::ifstream stream{ file.Path, std::ios::binary };
+        const auto reading{ Blam::Layout::MatchFile::System::ReadMatch(stream) };
+        const auto start{ std::chrono::steady_clock::now() };
+        const RecapMatch match{ MakeRecapMatch(reading.Recording) };
+        const std::chrono::duration<double, std::milli> made{ std::chrono::steady_clock::now() - start };
+
+        const auto frameStart{ std::chrono::steady_clock::now() };
+        std::size_t drawn{ 0 };
+        for (std::uint32_t tick{ match.FirstTick }; tick < match.LastTick; tick += (std::max)((match.LastTick - match.FirstTick) / 1000, 1u)) drawn += MakeRecapFrame(match, tick, 840.0f, 2000.0f).Dots.size();
+        const std::chrono::duration<double, std::milli> frames{ std::chrono::steady_clock::now() - frameStart };
+
+        const auto score{ ScoreAt(match, match.LastTick) };
+        std::cout << std::format("{} deaths {} routes {} kills {} {} dead {} {} made {:.0f} ms, frame {:.3f} ms, dots {}\n", file.Name, match.Deaths.size(), match.Routes.size(), score.Kills[0], score.Kills[1],
+            score.Deaths[0], score.Deaths[1], made.count(), frames.count() / 1000.0, drawn);
+        for (const auto& play : match.Plays) std::cout << std::format("    {:.1f} {}\n", static_cast<double>(play.FirstTick) / 3600.0, play.Label);
+    }
 }

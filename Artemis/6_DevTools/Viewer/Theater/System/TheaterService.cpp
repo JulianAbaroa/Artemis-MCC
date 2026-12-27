@@ -148,8 +148,12 @@ namespace DevTools::Viewer::Theater::System
 
         // With the ghosts hidden nothing of the image says the time, so it is the one of the player.
         const std::optional<double> seconds{ m_IsGhostClock ? m_ImageSeconds : std::optional<double>{ m_PlayerClock.Seconds } };
-        TheaterFilmTick film{ .Load = m_PlayerClock.Load, .MatchFile = m_Film->MatchFile };
-        if (seconds) film.Tick = FilmTickAt(*m_Film, *seconds);
+        TheaterFilmTick film{ .Load = m_PlayerClock.Load, .MatchFile = m_Film->MatchFile, .Speed = m_PlayerClock.Speed };
+        if (seconds)
+        {
+            film.Tick = FilmTickAt(*m_Film, *seconds);
+            film.IsOver = !m_PlayerClock.IsLoop && *seconds >= m_PlayerClock.Length;
+        }
         return film;
     }
 
@@ -438,7 +442,7 @@ namespace DevTools::Viewer::Theater::System
 
         const std::lock_guard<std::mutex> lock{ m_FrameMutex };
         m_PlayerClock = TheaterShownClock{ .Load = m_Loads, .Seconds = m_Clock.Seconds, .Length = length, .IsLoop = controls.IsLoop, .IsRealTime = controls.IsRealTime,
-            .HoldSerial = m_HoldSerial, .IsWaitingForPoses = m_IsWaitingForPoses };
+            .HoldSerial = m_HoldSerial, .IsWaitingForPoses = m_IsWaitingForPoses, .Speed = m_Clock.Speed };
         m_Film = m_Library->Summary.Film;
         m_IsGhostClock = controls.IsShowGhosts;
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.

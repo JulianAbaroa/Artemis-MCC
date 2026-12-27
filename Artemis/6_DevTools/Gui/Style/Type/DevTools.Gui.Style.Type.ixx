@@ -11,6 +11,9 @@ export namespace DevTools::Gui::Style::Type
     // Color of the section titles of the panels.
     inline constexpr ImVec4 k_SectionColor{ 0.8f, 0.8f, 0.8f, 1.0f };
 
+    // Place of the bold font in the atlas of ImGui, after the normal one. It is not there on a PC without the file of it.
+    inline constexpr int k_BoldFontIndex{ 1 };
+
     // Seconds the feedback animation of a widget lasts.
     inline constexpr float k_AnimationDuration{ 0.6f };
 

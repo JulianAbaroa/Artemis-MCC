@@ -1,26 +1,23 @@
 module DevTools.Viewer.Recap.System;
 import :Files;
 import :Tracks;
+import :Story;
 
 import Common.Engine.Type;
-import Common.Math.System;
-import Common.Team.Type;
+import Common.Math.Type;
 import Blam.Layout.MatchFile.System;
-import Blam.Runtime.Player.Type;
 import DevTools.Viewer.Theater.Type;
 import std;
 
 namespace
 {
-    using Common::Math::System::IsFinite;
-    using Common::Team::Type::Team;
+    using Common::Math::Type::Vec3;
     using Blam::Layout::MatchFile::System::ReadMatch;
     using Blam::Layout::MatchFile::Type::MatchFlagRow;
     using Blam::Layout::MatchFile::Type::MatchPlayerRow;
     using Blam::Layout::MatchFile::Type::MatchReading;
     using Blam::Layout::MatchFile::Type::MatchRecording;
     using Blam::Layout::MatchFile::Type::MatchSampleIndex;
-    using Blam::Runtime::Player::Type::Alive::ConnectionState;
     using DevTools::Viewer::Recap::Type::RecapFile;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
     using DevTools::Viewer::Recap::Type::RecapMatch;
@@ -28,22 +25,16 @@ namespace
     using DevTools::Viewer::Recap::Type::RecapSample;
     using DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
-    namespace MatchPlayerBit = Blam::Layout::MatchFile::Type::MatchPlayerBit;
-
+    using Common::Engine::Type::k_NoHandle;
     using Common::Engine::Type::k_TicksPerSecond;
+    using Blam::Layout::MatchFile::Type::k_MatchAimScale;
     using Blam::Layout::MatchFile::Type::k_MatchesFolderName;
+    using Blam::Layout::MatchFile::Type::k_NoValue;
 
-    auto TeamOf(std::uint8_t team) -> Team
+    // return: The unit vector the row looks along.
+    auto AimOf(const MatchPlayerRow& row) -> Vec3
     {
-        return team < static_cast<std::uint8_t>(Team::Neutral) ? static_cast<Team>(team) : Team::Neutral;
-    }
-
-    // return: Whether the player is in the map: alive, with a body and still in the match.
-    auto IsShown(const MatchPlayerRow& row) -> bool
-    {
-        // note: The connection is bits: who leaves before the first spawn is 10.
-        const bool isGone{ (row.Connection & std::to_underlying(ConnectionState::Disconnected)) != 0 };
-        return (row.Bits & MatchPlayerBit::k_Living) == MatchPlayerBit::k_Living && !isGone && IsFinite(row.Position);
+        return Vec3{ static_cast<float>(row.Aim[0]) / k_MatchAimScale, static_cast<float>(row.Aim[1]) / k_MatchAimScale, static_cast<float>(row.Aim[2]) / k_MatchAimScale };
     }
 }
 
@@ -61,12 +52,15 @@ namespace DevTools::Viewer::Recap::System
 
             for (const MatchPlayerRow& row : recording.PlayersOf(index))
             {
-                if (IsShown(row)) sample.Players.push_back(RecapPlayerSample{ .Slot = row.Slot, .Team = TeamOf(row.Team), .Biped = row.Biped, .Position = row.Position });
+                if (!IsInMap(row)) continue;
+
+                sample.Players.push_back(RecapPlayerSample{ .Slot = row.Slot, .Team = TeamOfRow(row.Team), .Biped = row.Biped, .Position = row.Position, .Aim = AimOf(row),
+                    .Vehicle = row.Seat != k_NoValue ? row.Vehicle : k_NoHandle, .Seat = row.Seat });
             }
 
             for (const MatchFlagRow& row : recording.FlagsOf(index))
             {
-                sample.Flags.push_back(RecapFlagSample{ .Owner = TeamOf(row.BaseTeam), .CarrierSlot = row.CarrierSlot });
+                sample.Flags.push_back(RecapFlagSample{ .Owner = TeamOfRow(row.BaseTeam), .CarrierSlot = row.CarrierSlot });
             }
 
             samples.push_back(std::move(sample));
@@ -83,6 +77,8 @@ namespace DevTools::Viewer::Recap::System
             match.FirstTick = samples.front().Tick;
             match.LastTick = samples.back().Tick;
         }
+
+        AddRecapStory(match, recording);
 
         return match;
     }

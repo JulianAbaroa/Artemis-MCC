@@ -216,6 +216,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapRibbon.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapTracks.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapStory.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapStory.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\Type\DevTools.Viewer.Recap.Type.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Roster\System\RosterOrder.cpp" />

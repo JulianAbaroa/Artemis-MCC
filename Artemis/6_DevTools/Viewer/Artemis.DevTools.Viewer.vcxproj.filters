@@ -553,10 +553,28 @@
     <ClCompile Include="Hud\System\Recap\RecapService.ixx">
       <Filter>Hud\System\Recap</Filter>
     </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapShapes.cpp">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapShapes.ixx">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapBoard.cpp">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
+    <ClCompile Include="Hud\System\Recap\RecapBoard.ixx">
+      <Filter>Hud\System\Recap</Filter>
+    </ClCompile>
     <ClCompile Include="Recap\System\RecapTracks.cpp">
       <Filter>Recap\System</Filter>
     </ClCompile>
     <ClCompile Include="Recap\System\RecapTracks.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapStory.cpp">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapStory.ixx">
       <Filter>Recap\System</Filter>
     </ClCompile>
     <ClCompile Include="Recap\Type\DevTools.Viewer.Recap.Type.ixx">

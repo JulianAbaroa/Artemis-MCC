@@ -47,7 +47,7 @@ namespace
         colors[ImGuiCol_TabActive] = ImVec4(0.2f, 0.4f, 0.6f, 1.0f);
     }
 
-    // Loads Segoe UI sized by the game width. Falls back to Arial, then to the ImGui default font.
+    // Loads Segoe UI sized by the game width, and its bold one after it (k_BoldFontIndex). Falls back to Arial, then to the ImGui default font.
     auto LoadFont(std::uint32_t width) -> void
     {
         float fontSize{ 22.0f };
@@ -58,6 +58,8 @@ namespace
         ImFont* font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", fontSize);
         if (font == nullptr) font = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\arial.ttf", fontSize);
         if (font == nullptr) io.Fonts->AddFontDefault();
+
+        if (io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", fontSize) == nullptr) io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\arialbd.ttf", fontSize);
     }
 
     auto IsMouseMessage(std::uint32_t message) -> bool
