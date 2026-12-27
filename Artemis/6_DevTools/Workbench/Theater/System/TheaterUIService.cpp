@@ -129,6 +129,9 @@ namespace
     // The time to close the panel and start the recording before a video goes.
     constexpr std::chrono::seconds k_VideoWait{ 5 };
 
+    // A video this much longer than asked, in seconds, is said.
+    constexpr double k_VideoLengthSlack{ 0.5 };
+
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
 
@@ -615,8 +618,10 @@ namespace DevTools::Workbench::Theater::System
         const TheaterControls controls{ m_TheaterStore.GetControls() };
         if (controls.VideoSeconds <= 0.0f)
         {
+            const DisabledScope measuring{ m_TheaterStore.GetPlayback().MeasurementSteps > 0, "Stop the measurement first." };
             if (ImGui::Button("Play the video"))
             {
+                m_VideoRateBefore = controls.VideoRate;
                 // note: The film waits at its start with its poses in memory. The switches of the loop and the speed stay as they are for later.
                 m_TheaterStore.ChangeControls([seconds = m_VideoSeconds](TheaterControls& each) {
                     each.VideoSeconds = seconds;
@@ -627,7 +632,7 @@ namespace DevTools::Workbench::Theater::System
                 m_TheaterStore.RequestSeek(0.0);
                 m_VideoStart = steady_clock::now() + k_VideoWait;
             }
-            StatusGuiService::ShowTooltip("The whole match in a video of this length, frame by frame: fast where little happens and slow in its best plays. It starts after a few seconds, so "
+            measuring.Tooltip("The whole match in a video of this length, frame by frame: fast where little happens and slow in its best plays. It starts after a few seconds, so "
                 "the panel can be closed and the recording started, and at the end its last image stays. Use it with the layer Match recap and the top-down shot.");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
@@ -637,10 +642,7 @@ namespace DevTools::Workbench::Theater::System
 
         if (ImGui::Button("Stop the video"))
         {
-            m_TheaterStore.ChangeControls([](TheaterControls& each) {
-                each.VideoSeconds = 0.0f;
-                each.VideoRate = 0;
-            });
+            m_TheaterStore.ChangeControls([this](TheaterControls& each) { this->LeaveVideo(each); });
             m_VideoStart.reset();
         }
         ImGui::SameLine();
@@ -648,8 +650,23 @@ namespace DevTools::Workbench::Theater::System
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
         if (playback.IsWaitingForPlan) ImGui::TextDisabled("reading the match");
         else if (m_VideoStart) ImGui::TextDisabled("%.1f s long, starts in %.0f s", playback.VideoLength, std::ceil(duration<double>(*m_VideoStart - steady_clock::now()).count()));
-        else if (playback.Seconds >= playback.Length) ImGui::TextDisabled("over: its last image stays");
+        else if (playback.Seconds >= playback.Length) ImGui::TextDisabled("over, %.1f s with its last image", playback.VideoLength);
         else ImGui::TextDisabled("%.1f of %.1f s", playback.VideoSeconds, playback.VideoLength);
+
+        if (playback.VideoLength > static_cast<double>(controls.VideoSeconds) + k_VideoLengthSlack)
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.0f, 1.0f), "longer than asked: a film goes at x%.0f at most", k_MaxFilmSpeed);
+        }
+    }
+
+    auto TheaterUIService::LeaveVideo(TheaterControls& controls) const -> void
+    {
+        if (controls.VideoSeconds <= 0.0f) return;
+
+        controls.VideoSeconds = 0.0f;
+        controls.VideoRate = m_VideoRateBefore;
+        // A video that had not started had the film paused.
+        if (m_VideoStart) controls.IsPaused = false;
     }
 
     auto TheaterUIService::StepVideo() -> void
@@ -697,7 +714,7 @@ namespace DevTools::Workbench::Theater::System
                 m_TheaterStore.ChangeControls([isFrameByFrame](TheaterControls& each) { each.VideoRate = isFrameByFrame ? k_VideoRate : 0; });
             }
             StatusGuiService::ShowTooltip("To record a video at 60 images per second: each image of the game moves the film by one image of the video, however long it took, and waits for its "
-                "players. If the game goes slower, the film does too, and no image is lost.");
+                "players. A faster game shows each image more than once. A slower one makes the film slower too, and the video longer.");
         }
 
         if (isFilm) this->DrawVideo();
@@ -792,8 +809,10 @@ namespace DevTools::Workbench::Theater::System
             ImGui::SeparatorText("Measurement");
             TheaterMeasureInput& measure{ m_TheaterUIStore.GetMeasureInput() };
             const bool isMeasuring{ playback.MeasurementSteps > 0 };
+            const bool isVideo{ isFilm && controls.VideoSeconds > 0.0f };
             if (isFilm && !isMeasuring)
             {
+                const DisabledScope playing{ isVideo, "Stop the video first." };
                 if (ImGui::Button("Measure film speeds"))
                 {
                     m_EntryInjectionStore.SetLoggingTimings(true);
@@ -803,7 +822,7 @@ namespace DevTools::Workbench::Theater::System
                         .HoldSeconds = measure.HoldSeconds,
                     });
                 }
-                StatusGuiService::ShowTooltip("Plays the start of the film at x20, x30 and x50, first with the real time and then frame by frame, with the camera where it is, and writes "
+                playing.Tooltip("Plays the start of the film at x20, x30 and x50, first with the real time and then frame by frame, with the camera where it is, and writes "
                     "to the log what each one gave: read it with python Tools/read_timings.py and the log file. The speed goes back to the one of now.");
             }
             {
@@ -883,9 +902,7 @@ namespace DevTools::Workbench::Theater::System
         m_TheaterStore.ChangeControls([this](TheaterControls& controls) {
             controls.IsShowGhosts = true;
             controls.Updates = {};
-            // A video that had not started had the film paused.
-            if (m_VideoStart) controls.IsPaused = false;
-            controls.VideoSeconds = 0.0f;
+            this->LeaveVideo(controls);
         });
         m_VideoStart.reset();
 

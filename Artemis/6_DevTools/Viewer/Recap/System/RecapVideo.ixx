@@ -31,10 +31,14 @@ export namespace DevTools::Viewer::Recap::System
 
         // Makes the plan when the one of the theater is of another film or length.
         // param film: None without a film in the theater.
-        auto Follow(const std::optional<TheaterFilmTick>& film) -> void;
+        // return: Whether a video wants the match of its film and the recap has another. Said once for each load and length, so a file that is not read is not asked again.
+        auto Follow(const std::optional<TheaterFilmTick>& film) -> bool;
 
     private:
         const RecapStore& m_RecapStore;
         TheaterStore& m_TheaterStore;
+
+        // The load of the theater and the length the match was asked for.
+        std::optional<std::pair<std::uint64_t, float>> m_Asked{};
     };
 }

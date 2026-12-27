@@ -169,6 +169,11 @@ namespace DevTools::Viewer::Recap::System
         m_FollowedFile = film->MatchFile;
     }
 
+    auto RecapReaderService::FollowAgain() -> void
+    {
+        m_Followed.reset();
+    }
+
     auto RecapReaderService::Start(std::function<std::string()> work) -> bool
     {
         if (!m_RecapStore.BeginRead()) return false;

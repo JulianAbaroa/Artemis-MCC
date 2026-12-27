@@ -189,7 +189,7 @@ export namespace DevTools::Viewer
                 // The match of the film the theater plays is the one of the recap, at the tick of the ghosts in this image.
                 const auto film{ m_TheaterService.GetFilmTick() };
                 m_RecapReaderService.FollowTheater(film);
-                m_VideoPlanService.Follow(film);
+                if (m_VideoPlanService.Follow(film)) m_RecapReaderService.FollowAgain();
                 m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName()),
                     m_RecapStore.GetMapVariant());
                 m_DirectorStore.SetMatchId(engineStarts);

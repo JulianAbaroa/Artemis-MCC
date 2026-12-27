@@ -88,17 +88,28 @@ namespace DevTools::Viewer::Recap::System
         return plan;
     }
 
-    auto VideoPlanService::Follow(const std::optional<TheaterFilmTick>& film) -> void
+    auto VideoPlanService::Follow(const std::optional<TheaterFilmTick>& film) -> bool
     {
-        if (!film) return;
+        if (!film) return false;
 
         const float seconds{ m_TheaterStore.GetControls().VideoSeconds };
-        if (seconds <= 0.0f) return;
+        if (seconds <= 0.0f)
+        {
+            m_Asked.reset();
+            return false;
+        }
 
         const std::shared_ptr<const SpeedPlan> plan{ m_TheaterStore.GetSpeedPlan() };
-        if (plan && plan->MatchFile == film->MatchFile && plan->VideoSeconds == seconds) return;
+        if (plan && plan->MatchFile == film->MatchFile && plan->VideoSeconds == seconds) return false;
 
         const std::shared_ptr<const RecapMatch> match{ m_RecapStore.GetMatch() };
-        if (match && match->Path == film->MatchFile) m_TheaterStore.SetSpeedPlan(std::make_shared<const SpeedPlan>(MakeSpeedPlan(*match, seconds)));
+        if (match && match->Path == film->MatchFile)
+        {
+            m_TheaterStore.SetSpeedPlan(std::make_shared<const SpeedPlan>(MakeSpeedPlan(*match, seconds)));
+            return false;
+        }
+
+        const std::pair<std::uint64_t, float> asked{ film->Load, seconds };
+        return std::exchange(m_Asked, asked) != asked;
     }
 }

@@ -126,6 +126,9 @@ export namespace DevTools::Viewer::Theater::System
         // Under the same mutex: a film plays frame by frame and has a next step to show, so an image without ghosts ready waits for them (AwaitStep), and what the render
         // thread counted.
         bool m_IsStepDue{ false };
+        // Under the same mutex: frame by frame, how long an image of the video lasts (0 otherwise), and when the next one is due.
+        std::chrono::steady_clock::duration m_ImagePeriod{};
+        std::chrono::steady_clock::time_point m_NextImage{};
         FrameTally m_Tally{};
         std::condition_variable_any m_ReadyWake{};
         // Under the same mutex: the seconds of the ghosts shown, the clock of the player after its last Step, and whether that Step had the ghosts on.
@@ -166,6 +169,8 @@ export namespace DevTools::Viewer::Theater::System
         bool m_IsGhostsShown{ false };
         // The Step in progress made ghosts.
         bool m_IsMade{ false };
+        // The last ghosts could not be made: nothing waits for them and the log said it.
+        bool m_IsMakeFailed{ false };
         bool m_IsFailed{ false };
 
         // An unload asked while a load ran: its result is dropped when it arrives.
@@ -242,6 +247,13 @@ export namespace DevTools::Viewer::Theater::System
         // Waits for the ghosts of the image of a film that plays frame by frame, asking the player for them again meanwhile: the poses they need may still be on their way.
         // return: The ghosts, or none when they did not come within k_FrameWait or nothing is due any more. Render thread.
         auto AwaitStep() -> std::optional<GhostFrame>;
+
+        // return: How many frames of ghosts wait to be shown.
+        auto CountReady() const -> std::size_t;
+
+        // Takes the next ghosts made and says when the image after them is due. Under m_FrameMutex.
+        // return: None when there are none.
+        auto TakeReady(std::chrono::steady_clock::time_point now) -> std::optional<GhostFrame>;
 
         // Notes whether an image without ghosts ready is to wait for them.
         auto SetStepDue(bool isDue) -> void;

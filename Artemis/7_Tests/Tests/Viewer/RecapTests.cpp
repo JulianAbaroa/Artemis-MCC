@@ -627,11 +627,14 @@ TEST(RecapVideoTests, TheTheaterGetsThePlanOfItsFilmOnce)
     service.Follow(film);
     EXPECT_EQ(theaterStore.GetSpeedPlan(), nullptr);
     theaterStore.ChangeControls([](auto& each) { each.VideoSeconds = 75.0f; });
-    service.Follow(std::nullopt);
-    service.Follow(TheaterFilmTick{ .Load = 1, .MatchFile = "b.gmatch" });
+    EXPECT_FALSE(service.Follow(std::nullopt));
+    // The match of another file is asked for once.
+    const TheaterFilmTick other{ .Load = 1, .MatchFile = "b.gmatch" };
+    EXPECT_TRUE(service.Follow(other));
+    EXPECT_FALSE(service.Follow(other));
     EXPECT_EQ(theaterStore.GetSpeedPlan(), nullptr);
 
-    service.Follow(film);
+    EXPECT_FALSE(service.Follow(film));
     const auto plan{ theaterStore.GetSpeedPlan() };
     ASSERT_NE(plan, nullptr);
     service.Follow(film);

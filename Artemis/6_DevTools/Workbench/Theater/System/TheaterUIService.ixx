@@ -105,6 +105,8 @@ export namespace DevTools::Workbench::Theater::System
         // The seconds asked for the video, and when it starts while it waits for the panel to be closed.
         float m_VideoSeconds{ k_DefaultVideoSeconds };
         std::optional<std::chrono::steady_clock::time_point> m_VideoStart{};
+        // Frame by frame before the video (TheaterControls::VideoRate).
+        std::uint32_t m_VideoRateBefore{ 0 };
 
         // The maps the theater put in the engine in the match that runs, let go once it is destroyed (DecideMapCleanup).
         TheaterMapNote m_MapNote{};
@@ -129,6 +131,9 @@ export namespace DevTools::Workbench::Theater::System
 
         // Draws the video of the whole match of a film: how long it lasts, its start and where it is.
         auto DrawVideo() -> void;
+
+        // Puts the switches back as they were before the video, when there is one.
+        auto LeaveVideo(DevTools::Viewer::Theater::Type::TheaterControls& controls) const -> void;
 
         // Lets the film go once the wait before its video is over (k_VideoWait).
         auto StepVideo() -> void;

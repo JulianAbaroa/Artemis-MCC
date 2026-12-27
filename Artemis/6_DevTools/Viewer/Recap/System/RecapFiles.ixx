@@ -45,6 +45,9 @@ export namespace DevTools::Viewer::Recap::System
         // param film: None without a film in the theater: the match read for the last one is taken away, for its tick would be the one of the game.
         auto FollowTheater(const std::optional<TheaterFilmTick>& film) -> void;
 
+        // The next FollowTheater puts the match of the film back when another one was loaded over it.
+        auto FollowAgain() -> void;
+
     private:
         Log& m_Log;
         const SettingsStore& m_SettingsStore;

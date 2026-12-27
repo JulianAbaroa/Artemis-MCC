@@ -455,14 +455,14 @@ TEST(TheaterFilmTests, FrameByFrameEveryImageIsOneOfTheVideoHoweverLongItTakes)
     stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
     ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.2; }));
 
-    // Images that come at once and late ones: the film moves the same in all, and none is left without its players.
+    // Images in time and late ones: the film moves the same in all, and none is left without its players.
     const double step{ k_Speed / static_cast<double>(k_VideoRate) };
     const double length{ stage.m_Store.GetPlayback().Length };
     double last{ stage.Seconds() };
     std::size_t images{ 0 };
     while (last + step < length)
     {
-        stage.Frame(std::chrono::milliseconds{ images % 5 == 0 ? 30 : 0 });
+        stage.Frame(std::chrono::milliseconds{ images % 5 == 0 ? 40 : 17 });
         ASSERT_NEAR(stage.Seconds() - last, step, 1e-6) << "image " << images;
         last = stage.Seconds();
         ++images;
@@ -476,6 +476,31 @@ TEST(TheaterFilmTests, FrameByFrameEveryImageIsOneOfTheVideoHoweverLongItTakes)
     for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::microseconds{ 0 });
     EXPECT_LT(std::chrono::steady_clock::now() - start, k_FrameWait);
     EXPECT_TRUE(stage.m_Service.GetFilmTick()->IsOver);
+}
+
+TEST(TheaterFilmTests, FrameByFrameAGameFasterThanTheVideoShowsAnImageMoreThanOnce)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.VideoRate = k_VideoRate;
+        each.IsLoop = false;
+    });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.1; }));
+
+    // Many images of the game in half a second, and only the ones of the video among them.
+    const double first{ stage.Seconds() };
+    const auto start{ std::chrono::steady_clock::now() };
+    std::size_t presents{ 0 };
+    while (std::chrono::steady_clock::now() - start < std::chrono::milliseconds{ 500 })
+    {
+        stage.Frame(std::chrono::microseconds{ 0 });
+        ++presents;
+    }
+    const double seconds{ std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() };
+    EXPECT_GT(presents, 100u);
+    EXPECT_NEAR(stage.Seconds() - first, seconds, 0.06);
 }
 
 TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
@@ -513,7 +538,7 @@ TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
     ASSERT_LT(video, 0.4);
     while (video + step < 1.0 - 1e-6)
     {
-        stage.Frame(std::chrono::milliseconds{ 1 });
+        stage.Frame(std::chrono::milliseconds{ 17 });
         video += step;
         ASSERT_NEAR(stage.Seconds(), video <= 0.5 ? video : std::lerp(0.5, length, (video - 0.5) * 2.0), 1e-6) << "second " << video;
     }

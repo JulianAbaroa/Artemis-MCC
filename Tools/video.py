@@ -5,12 +5,10 @@ The file to share of a video recorded from the theater (the button 'Play the vid
     python Tools/video.py recording.mkv
                                           Writes build/videos/recording.mp4, of 20 MB at most with 1 of them left for a music that is put later. The sound of the
                                           recording is not kept.
-        --seconds N                       How long the video is: what 'Video length' said in the panel. What is recorded after it is left out, and if it is short the
-                                          last image stays. Without it, the whole recording.
+        --seconds N                       How long the video is: the length the panel said next to 'Stop the video', which is longer than the one asked when the
+                                          film cannot go faster. What is recorded after it is left out, and if it is short the last image stays. Without it,
+                                          the whole recording.
         --start N                         Seconds of the recording before the video starts (default 0).
-        --one-by-one                      For a film played frame by frame in a game that did not hold its 60 images per second: the images the recorder repeated go away
-                                          and the ones left are played at 60 per second, so the speed is the asked one. The wait before the video goes away
-                                          with them when nothing moves in it. It needs --seconds, because the still images of the closing go away too and are put back.
         --megabytes N                     The limit of the file, with the music (default 20). A megabyte is 1 000 000 bytes.
         --music-megabytes N               What is left for the music (default 1).
         --height N                        The greatest height of the image (default 1080).
@@ -20,13 +18,11 @@ The file to share of a video recorded from the theater (the button 'Play the vid
 It goes over the video twice, so the size is the one asked, and it is checked: a file that came out larger is made again with less.
 Exit code: 0 done, 1 the recording has a problem (printed), 2 ffmpeg is missing or failed.
 """
-import argparse, os, subprocess, sys, tempfile
+import argparse, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTPUT = os.path.join(ROOT, "build", "videos")
 
-# The images per second of a film frame by frame (k_VideoRate of the theater).
-VIDEO_RATE = 60
 # The part of the size for the image: the rest is what the file says of itself.
 IMAGE_PART = 0.97
 ATTEMPTS = 3
@@ -48,11 +44,8 @@ def image_bitrate(megabytes, music_megabytes, seconds):
     return int(room * 1_000_000 * 8 * IMAGE_PART / seconds)
 
 
-def image_filter(one_by_one, seconds, height, fps):
-    steps = []
-    if one_by_one:
-        steps += ["mpdecimate", f"setpts=N/{VIDEO_RATE}/TB"]
-    steps += [f"fps={fps}", f"scale=-2:'trunc(min({height},ih)/2)*2'"]
+def image_filter(seconds, height, fps):
+    steps = [f"fps={fps}", f"scale=-2:'trunc(min({height},ih)/2)*2'"]
     if seconds:
         # The last image stays until the end is reached.
         steps.append("tpad=stop=-1:stop_mode=clone")
@@ -85,30 +78,31 @@ def length_of(path):
         raise VideoError(f"{path} does not say how long it is")
 
 
-def make(source, output, start, seconds, one_by_one, megabytes, music_megabytes, height, fps):
+def make(source, output, start, seconds, megabytes, music_megabytes, height, fps):
     if not os.path.isfile(source):
         raise VideoError(f"there is no {source}")
     if os.path.abspath(source) == os.path.abspath(output):
         raise VideoError("the output is the recording itself")
-    if one_by_one and not seconds:
-        raise VideoError("--one-by-one needs --seconds")
 
     length = seconds or length_of(source) - start
     bitrate = image_bitrate(megabytes, music_megabytes, length)
     room = (megabytes - music_megabytes) * 1_000_000
-    image = image_filter(one_by_one, seconds, height, fps)
+    image = image_filter(seconds, height, fps)
     os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
 
     with tempfile.TemporaryDirectory() as folder:
         log = os.path.join(folder, "pass")
+        # A file that does not fit never gets the name of the one to share.
+        made = os.path.join(folder, "video.mp4")
         for _ in range(ATTEMPTS):
             for number in (1, 2):
-                run(pass_command(source, output, number, log, bitrate, image, start, seconds))
-            size = os.path.getsize(output)
+                run(pass_command(source, made, number, log, bitrate, image, start, seconds))
+            size = os.path.getsize(made)
             if size <= room:
+                shutil.move(made, output)
                 return size, length_of(output), bitrate
             bitrate = int(bitrate * room / size * IMAGE_PART)
-    raise VideoError(f"{output} is still of {size / 1e6:.1f} MB after {ATTEMPTS} attempts")
+    raise VideoError(f"the video is still of {size / 1e6:.1f} MB after {ATTEMPTS} attempts")
 
 
 def main():
@@ -116,17 +110,16 @@ def main():
     parser.add_argument("recording")
     parser.add_argument("--seconds", type=float, default=0.0)
     parser.add_argument("--start", type=float, default=0.0)
-    parser.add_argument("--one-by-one", action="store_true")
     parser.add_argument("--megabytes", type=float, default=20.0)
     parser.add_argument("--music-megabytes", type=float, default=1.0)
     parser.add_argument("--height", type=int, default=1080)
-    parser.add_argument("--fps", type=int, default=VIDEO_RATE)
+    parser.add_argument("--fps", type=int, default=60)
     parser.add_argument("-o", "--output")
     arguments = parser.parse_args()
     output = arguments.output or os.path.join(OUTPUT, os.path.splitext(os.path.basename(arguments.recording))[0] + ".mp4")
 
     try:
-        size, length, bitrate = make(arguments.recording, output, arguments.start, arguments.seconds, arguments.one_by_one, arguments.megabytes, arguments.music_megabytes,
+        size, length, bitrate = make(arguments.recording, output, arguments.start, arguments.seconds, arguments.megabytes, arguments.music_megabytes,
                                      arguments.height, arguments.fps)
     except VideoError as error:
         print(error)
