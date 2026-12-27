@@ -987,6 +987,12 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\VideoTimeline.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\VideoTimeline.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>

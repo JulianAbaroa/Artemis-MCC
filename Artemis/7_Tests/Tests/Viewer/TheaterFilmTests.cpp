@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
 import Common.Engine.Type;
+import Common.Json.System;
+import Common.Json.Type;
 import Common.Log.System;
 import Common.Math.Type;
 import Services.Settings.State;
@@ -51,12 +53,15 @@ namespace
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
     using DevTools::Viewer::Theater::System::FilmTickAt;
+    using DevTools::Viewer::Theater::System::FormatTimeline;
     using DevTools::Viewer::Theater::System::IsMatchFile;
     using DevTools::Viewer::Theater::System::ListFilms;
     using DevTools::Viewer::Theater::System::LoadLibrary;
     using DevTools::Viewer::Theater::System::MakeFilmProbes;
     using DevTools::Viewer::Theater::System::PidOfFile;
     using DevTools::Viewer::Theater::System::TheaterService;
+    using DevTools::Viewer::Theater::System::TimelineFileOf;
+    using DevTools::Viewer::Theater::System::VideoTimelineRecorder;
     using DevTools::Viewer::Theater::Type::RunsMap;
     using DevTools::Viewer::Theater::Type::SpeedPlan;
     using DevTools::Viewer::Theater::Type::TheaterControls;
@@ -65,6 +70,8 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
     using DevTools::Viewer::Theater::Type::TheaterMeasurement;
     using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
+    using DevTools::Viewer::Theater::Type::TimelineImage;
+    using DevTools::Viewer::Theater::Type::VideoTimeline;
     using Tests::Support::Log::CollectingSink;
     using Tests::Support::Theater::BipedOf;
     using Tests::Support::Theater::PlayerOf;
@@ -582,6 +589,88 @@ TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
     EXPECT_EQ(stage.Seconds(), length);
     EXPECT_NEAR(stage.m_Store.GetPlayback().VideoLength, 1.0 + k_VideoClosingSeconds, 1e-6);
     EXPECT_NEAR(stage.m_Store.GetPlayback().VideoSeconds, 1.0, 1e-6);
+
+    // The map of its time is next to the .gmatch, whole: from the first tick to the last one.
+    const std::filesystem::path map{ TimelineFileOf(film.Match) };
+    ASSERT_TRUE(stage.Until([&]() { return std::filesystem::exists(map); }));
+    std::ifstream stream{ map, std::ios::binary };
+    const std::string text{ std::istreambuf_iterator<char>{ stream }, std::istreambuf_iterator<char>{} };
+    stream.close();
+    EXPECT_TRUE(text.starts_with(std::format("{{\"schema\": \"reach-video-timeline/1\", \"match\": \"{}\", ", film.Match.filename().string())));
+    EXPECT_TRUE(text.contains(std::format("\"points\": [[0.000, {}], ", k_FirstTick)));
+    EXPECT_TRUE(text.ends_with(std::format(", {}]]}}\n", k_LastTick)));
+
+    // Back at its start it plays again and has a new map, though it was not paused.
+    std::filesystem::remove(map);
+    stage.m_Store.RequestSeek(0.0);
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() == 0.0; }));
+    ASSERT_TRUE(stage.Until([&]() { return std::filesystem::exists(map); }));
+    EXPECT_EQ(stage.Seconds(), length);
+
+    // One that is stopped leaves no map.
+    std::filesystem::remove(map);
+    stage.m_Store.RequestSeek(0.0);
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() == 0.0; }));
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.1; }));
+    ASSERT_LT(stage.Seconds(), length);
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.VideoSeconds = 0.0f;
+        each.IsLoop = false;
+    });
+    ASSERT_TRUE(stage.Until([&]() { return stage.m_Service.GetFilmTick()->IsOver; }));
+    for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::milliseconds{ 1 });
+    EXPECT_FALSE(std::filesystem::exists(map));
+}
+
+TEST(TheaterFilmTests, TheMapOfAVideoHasTheRealTimeOfItsImages)
+{
+    VideoTimelineRecorder recorder{};
+    const std::chrono::steady_clock::time_point begin{ std::chrono::hours{ 1 } };
+    const auto see = [&](double real, double seconds) -> std::optional<VideoTimeline>
+    {
+        return recorder.See(TimelineImage{ .Now = begin + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{ real }), .Seconds = seconds, .Length = 10.0,
+            .Tick = 100 + static_cast<std::uint32_t>(seconds * 60.0), .MatchFile = "C:/Films/a_1.gmatch" });
+    };
+
+    // A video found in the middle has no start, so it has no map.
+    EXPECT_FALSE(see(0.0, 9.0));
+    EXPECT_FALSE(see(0.1, 10.0));
+
+    // It waits five seconds at its start, goes at 20 images per second instead of 60 for a while, and then at 100, which are more than the map needs.
+    EXPECT_FALSE(see(1.0, 0.0));
+    EXPECT_FALSE(see(6.0, 0.0));
+    EXPECT_FALSE(see(6.06, 1.0));
+    EXPECT_FALSE(see(6.12, 2.0));
+    for (int image{ 1 }; image < 30; ++image) EXPECT_FALSE(see(6.12 + image * 0.01, 2.0 + image * 0.1));
+    const std::optional<VideoTimeline> map{ see(8.0, 10.0) };
+    ASSERT_TRUE(map);
+    EXPECT_NEAR(map->ClosingStart, 2.0, 1e-6);
+    ASSERT_GE(map->Points.size(), 5u);
+    EXPECT_EQ(map->Points[0].Video, 0.0);
+    EXPECT_EQ(map->Points[0].Tick, 100u);
+    EXPECT_NEAR(map->Points[1].Video, 0.06, 1e-6);
+    EXPECT_EQ(map->Points[1].Tick, 160u);
+    EXPECT_NEAR(map->Points.back().Video, 2.0, 1e-6);
+    EXPECT_EQ(map->Points.back().Tick, 700u);
+    for (std::size_t point{ 1 }; point + 1 < map->Points.size(); ++point) EXPECT_LT(map->Points[point].Video - map->Points[point - 1].Video, 0.1);
+    EXPECT_LE(map->Points.size(), 10u);
+
+    // Once: its last image stays, and a new video starts again from 0.
+    EXPECT_FALSE(see(8.1, 10.0));
+    EXPECT_FALSE(see(20.0, 0.0));
+    EXPECT_FALSE(see(20.1, 5.0));
+    // One that goes back, or is stopped, is not a whole video.
+    EXPECT_FALSE(see(20.2, 4.0));
+    EXPECT_FALSE(see(20.3, 10.0));
+    EXPECT_FALSE(see(21.0, 0.0));
+    recorder.Forget();
+    EXPECT_FALSE(see(21.1, 10.0));
+
+    EXPECT_EQ(TimelineFileOf(map->MatchFile), std::filesystem::path{ "C:/Films/a_1.timeline.json" });
+    const std::string text{ FormatTimeline(*map) };
+    EXPECT_TRUE(text.starts_with("{\"schema\": \"reach-video-timeline/1\", \"match\": \"a_1.gmatch\", \"seconds\": 5.000, \"closing_start\": 2.000, \"points\": [[0.000, 100], [0.060, 160], "));
+    const auto reading{ Common::Json::System::ReadJson(text) };
+    EXPECT_TRUE(reading.Problem.empty()) << reading.Problem;
 }
 
 TEST(TheaterFilmTests, FrameByFrameAGameThatStopsIsNotWaitedFor)

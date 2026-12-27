@@ -690,7 +690,8 @@ namespace DevTools::Workbench::Theater::System
                 m_VideoTook.reset();
             }
             measuring.Tooltip("The whole match in a video of this length, frame by frame: fast where little happens and slow in its best plays. It starts after a few seconds, so "
-                "the panel can be closed and the recording started, and at the end its last image stays. Use it with the layer Match recap and the top-down shot.");
+                "the panel can be closed and the recording started, and at the end its last image stays and the map of its time, "
+                "for the music, is written next to the .gmatch (.timeline.json). Use it with the layer Match recap and the top-down shot.");
             ImGui::SameLine();
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
             ImGui::SliderFloat("Video length", &m_VideoSeconds, k_MinVideoSeconds, k_MaxVideoSeconds, "%.0f s", ImGuiSliderFlags_AlwaysClamp);

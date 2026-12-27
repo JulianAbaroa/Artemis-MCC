@@ -115,6 +115,13 @@ export namespace DevTools::Viewer::Theater::Type
     inline constexpr float k_DefaultVideoSeconds{ 75.0f };
     inline constexpr float k_VideoClosingSeconds{ 3.0f };
 
+    // The file with the map of a video: what it is, how its name ends, the least time between two of its points (the reader is promised one every 0.1 s) and the most of them,
+    // an hour of video: one left on pause is dropped.
+    inline constexpr std::string_view k_TimelineSchema{ "reach-video-timeline/1" };
+    inline constexpr std::string_view k_TimelineExtension{ ".timeline.json" };
+    inline constexpr double k_TimelineStepSeconds{ 0.05 };
+    inline constexpr std::size_t k_MaxTimelinePoints{ 72000 };
+
     // Frame by frame, the longest an image of the game waits for its ghosts, and how often it asks for them meanwhile. Shorter than k_TickGapSeconds, so a wait does
     // not pass for a game that stopped.
     inline constexpr std::chrono::milliseconds k_FrameWait{ 250 };
@@ -391,6 +398,33 @@ export namespace DevTools::Viewer::Theater::Type
         bool IsWaitingForPoses{ false };
         // Seconds of the runs per second of the video.
         double Speed{ 1.0 };
+    };
+
+    // An image of the game on screen while the video of a film goes (BOT8 1).
+    struct TimelineImage
+    {
+        std::chrono::steady_clock::time_point Now{};
+        // Where the film is in it, how long the film is, and the tick of the match.
+        double Seconds{ 0.0 };
+        double Length{ 0.0 };
+        std::uint32_t Tick{ 0 };
+        std::filesystem::path MatchFile{};
+    };
+
+    // The tick of the match a second of the video shows.
+    struct TimelinePoint
+    {
+        double Video{ 0.0 };
+        std::uint32_t Tick{ 0 };
+    };
+
+    // Which tick each second of a video shows, by the images that came out (BOT8 1): what the music goes by. In order, from second 0 to the end of the film.
+    struct VideoTimeline
+    {
+        std::filesystem::path MatchFile{};
+        // The second the film reached its end. The closing goes after it (k_VideoClosingSeconds).
+        double ClosingStart{ 0.0 };
+        std::vector<TimelinePoint> Points{};
     };
 
     // Where the image on screen is in the film that is loaded, for what is drawn over it (the match recap).

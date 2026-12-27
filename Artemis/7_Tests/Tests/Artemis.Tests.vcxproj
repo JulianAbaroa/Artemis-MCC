@@ -418,6 +418,8 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterLibrary.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.ixx" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\VideoTimeline.cpp" />
+    <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\VideoTimeline.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterPool.cpp" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.ixx" />
     <ClCompile Include="..\..\6_DevTools\Viewer\Theater\System\TheaterService.cpp" />

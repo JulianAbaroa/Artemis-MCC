@@ -336,6 +336,8 @@
     <ClCompile Include="Theater\System\TheaterPool.ixx" />
     <ClCompile Include="Theater\System\TheaterService.cpp" />
     <ClCompile Include="Theater\System\TheaterService.ixx" />
+    <ClCompile Include="Theater\System\VideoTimeline.cpp" />
+    <ClCompile Include="Theater\System\VideoTimeline.ixx" />
     <ClCompile Include="Theater\System\TheaterWindows.cpp" />
     <ClCompile Include="Theater\System\TheaterWindows.ixx" />
     <ClCompile Include="Theater\Type\DevTools.Viewer.Theater.Type.ixx" />

@@ -2,6 +2,7 @@ export module DevTools.Viewer.Theater.System;
 
 export import :Library;
 export import :Film;
+export import :Timeline;
 export import :Bin;
 export import :Pool;
 export import :Windows;
@@ -57,6 +58,7 @@ export namespace DevTools::Viewer::Theater::System
         using TheaterFilm = DevTools::Viewer::Theater::Type::TheaterFilm;
         using TheaterFilmTick = DevTools::Viewer::Theater::Type::TheaterFilmTick;
         using UpdateRange = DevTools::Viewer::Theater::Type::UpdateRange;
+        using VideoTimeline = DevTools::Viewer::Theater::Type::VideoTimeline;
         using TheaterStore = DevTools::Viewer::Theater::State::TheaterStore;
         using TheaterWindowStore = DevTools::Viewer::Theater::State::TheaterWindowStore;
         using PlayDirection = Blam::Runtime::Theater::Type::Run::PlayDirection;
@@ -139,6 +141,10 @@ export namespace DevTools::Viewer::Theater::System
         // The film of the runs of the player clock, none when they are of a training.
         std::optional<TheaterFilm> m_Film{};
         bool m_IsGhostClock{ false };
+        // Under the same mutex: whether that Step played the video of a film, what was seen of it, and the map of one that ended, for the player to write.
+        bool m_IsVideo{ false };
+        VideoTimelineRecorder m_Timelines{};
+        std::optional<VideoTimeline> m_EndedVideo{};
 
         // Thread of the player only from here, but the hand-over of a load.
         std::shared_ptr<const TheaterLibrary> m_Library{};
@@ -239,6 +245,12 @@ export namespace DevTools::Viewer::Theater::System
         // The work of the player for a frame, which may throw.
         // return: Whether it made ghosts and there is room for more ahead: then it is to be called again for the same frame.
         auto Step(const PlayerFrame& frame) -> bool;
+
+        // Notes the image of this Present in the map of the video, if one goes. Under m_FrameMutex.
+        auto RecordVideo(std::chrono::steady_clock::time_point now) -> void;
+
+        // Writes the map of a video that ended next to its .gmatch, and says it in the log. Thread of the player.
+        auto WriteTimeline(const VideoTimeline& timeline) -> void;
 
         // Makes the ghosts of m_Instants with their copies and leaves them for the render thread to show.
         // note: Only in the Step that built m_Instants.

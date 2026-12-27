@@ -2,6 +2,7 @@ module DevTools.Viewer.Theater.System;
 import :Film;
 import :Library;
 import :Pool;
+import :Timeline;
 import :Windows;
 
 import Common.Engine.Type;
@@ -11,6 +12,7 @@ import Services.Telemetry.State;
 import Engine.Render.DrawCapture.Type;
 import Blam.Runtime.Theater.Type;
 import Blam.Runtime.Theater.System;
+import DevTools.Viewer.Animator.System;
 import DevTools.Viewer.Theater.Type;
 import std;
 
@@ -35,7 +37,9 @@ namespace
     using DevTools::Viewer::Theater::Type::TheaterShownClock;
     using DevTools::Viewer::Theater::Type::TheaterSpeedStep;
     using DevTools::Viewer::Theater::Type::TheaterStatus;
+    using DevTools::Viewer::Theater::Type::TimelineImage;
     using DevTools::Viewer::Theater::Type::UpdateRange;
+    using DevTools::Viewer::Theater::Type::VideoTimeline;
     using DevTools::Viewer::Theater::Type::WindowStats;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Run::RunInstant;
@@ -118,6 +122,7 @@ namespace DevTools::Viewer::Theater::System
                 const std::lock_guard<std::mutex> lock{ m_FrameMutex };
                 isClearDue = std::exchange(m_IsClearDue, false);
                 m_ImageSeconds = m_ShownSeconds;
+                this->RecordVideo(now);
                 if (isClearDue) m_ShownSeconds.reset();
                 m_Frame.Seconds = seconds;
                 // Frame by frame a game faster than the video shows each of its images more than once.
@@ -190,12 +195,38 @@ namespace DevTools::Viewer::Theater::System
         return film;
     }
 
+    auto TheaterService::RecordVideo(std::chrono::steady_clock::time_point now) -> void
+    {
+        if (!m_IsVideo || !m_Film)
+        {
+            m_Timelines.Forget();
+            return;
+        }
+        if (!m_ImageSeconds) return;
+
+        if (std::optional<VideoTimeline> ended{ m_Timelines.See(TimelineImage{ .Now = now, .Seconds = *m_ImageSeconds, .Length = m_PlayerClock.Length,
+            .Tick = FilmTickAt(*m_Film, *m_ImageSeconds), .MatchFile = m_Film->MatchFile }) }) m_EndedVideo = std::move(ended);
+    }
+
+    auto TheaterService::WriteTimeline(const VideoTimeline& timeline) -> void
+    {
+        const std::filesystem::path file{ TimelineFileOf(timeline.MatchFile) };
+        const std::u8string name{ file.u8string() };
+        const std::string shown{ name.begin(), name.end() };
+        if (Animator::System::WriteWhole(file, FormatTimeline(timeline)))
+        {
+            m_Log.Message("[TheaterService] INFO: The video is over after {:.1f} s, and its map of time ({} points) is in '{}'.", timeline.ClosingStart, timeline.Points.size(), shown);
+        }
+        else m_Log.Message("[TheaterService] WARNING: The map of time of the video could not be written to '{}'.", shown);
+    }
+
     auto TheaterService::Play(std::stop_token stop) -> void
     {
         PrepareThread(true);
         while (!stop.stop_requested())
         {
             PlayerFrame frame{};
+            std::optional<VideoTimeline> ended{};
             {
                 std::unique_lock<std::mutex> lock{ m_FrameMutex };
                 if (!m_FrameWake.wait(lock, stop, [this]() { return m_Frame.IsWaiting; }) || stop.stop_requested()) return;
@@ -204,10 +235,14 @@ namespace DevTools::Viewer::Theater::System
                 frame = m_Frame;
                 m_Frame.Frames = 0;
                 m_Frame.IsWaiting = false;
+                ended = std::exchange(m_EndedVideo, std::nullopt);
             }
 
             try
             {
+                // The film stays at its end now, so nothing waits for the disk.
+                if (ended) this->WriteTimeline(*ended);
+
                 bool isMore{ true };
                 while (isMore && !stop.stop_requested())
                 {
@@ -352,7 +387,8 @@ namespace DevTools::Viewer::Theater::System
         // The clock of this frame. It is kept only when every run inside its time holds the blocks of it (below): while a window waits for its poses the clock stays.
         // note: A seek moves the clock while the game waits too, so the ghosts can be placed before the match starts.
         const double secondsBefore{ m_Clock.Seconds };
-        const double step{ isGameTicking && !m_IsHoldingClock ? realSeconds : 0.0 };
+        // The video starts with the image of its start, so a seek of one shows its place before it moves on.
+        const double step{ isGameTicking && !m_IsHoldingClock && !(isVideo && seek) ? realSeconds : 0.0 };
         // note: Frame by frame a game faster than the video wakes the player more often than it takes its images.
         const bool isAhead{ isFrameByFrame && !seek && this->CountReady() >= k_FramesAhead };
         const TheaterClock candidate{ isAhead ? m_Clock : advance(seek ? Blam::Runtime::Theater::System::Seek(m_Clock, *seek) : m_Clock, step) };
@@ -533,6 +569,8 @@ namespace DevTools::Viewer::Theater::System
             .HoldSerial = m_HoldSerial, .IsWaitingForPoses = m_IsWaitingForPoses, .Speed = m_Clock.Speed };
         m_Film = m_Library->Summary.Film;
         m_IsGhostClock = controls.IsShowGhosts;
+        // note: Also while it waits for its plan and under a mark of the director with a speed: the images that come out are its own all the same.
+        m_IsVideo = film && controls.VideoSeconds > 0.0f && controls.IsShowGhosts;
         m_ImagePeriod = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>{ isFrameByFrame ? realSeconds : 0.0 });
         // A frame of the game that came meanwhile goes first: it says whether the game still ticks.
         return m_IsMade && m_Ready.size() < k_FramesAhead && !m_Frame.IsWaiting;
@@ -839,6 +877,7 @@ namespace DevTools::Viewer::Theater::System
             const std::lock_guard<std::mutex> lock{ m_FrameMutex };
             m_PlayerClock = {};
             m_Film.reset();
+            m_IsVideo = false;
         }
         this->ShowGhosts(false);
     }
