@@ -559,6 +559,15 @@ TEST(EngineLayerTests, LocalSpawnStoreKeepsTheOptionAndTheBenchApartAndCountsOnc
     EXPECT_FALSE(store.IsKeptOut());
     store.SetBenchOn(true);
     EXPECT_TRUE(store.IsKeptOut());
+    store.SetBenchOn(false);
+
+    // The one of the theater is apart from both, and it ends only its own.
+    store.SetTheaterOn(true);
+    EXPECT_TRUE(store.IsTheaterOn());
+    EXPECT_TRUE(store.IsKeptOut());
+    store.SetBenchOn(true);
+    store.SetTheaterOn(false);
+    EXPECT_TRUE(store.IsKeptOut());
 
     // Only the first refusal of a match asks for the log, and the cleanup of a match keeps the requests.
     EXPECT_TRUE(store.CountUnresolved());

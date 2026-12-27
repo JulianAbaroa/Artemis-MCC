@@ -286,6 +286,21 @@ export namespace DevTools::Workbench::Theater::Type
         std::string GameMapVariant{};
     };
 
+    // What decides whether the local player is kept out of a match of the theater (BOT7 4).
+    struct TheaterLocalFacts
+    {
+        // The option Keep my player out.
+        bool IsOptionOn{ false };
+        // A Play runs, and it launched its match.
+        bool IsPlayLaunched{ false };
+        // The engine start its runs were asked on, 0 until then: before it the match is still to come, and he must be out from its first spawn.
+        std::uint64_t PlayStart{ 0 };
+        // The engine start of the last match a Play launched, 0 for none.
+        std::uint64_t LaunchedStart{ 0 };
+        // The engine start of the running match, 0 when none runs.
+        std::uint64_t RunningStart{ 0 };
+    };
+
     // What decides the hide of the bot of a launch (DA0436): it gives the engine the template of the spartan, then the ghosts are seen without it.
     struct TheaterBotFacts
     {

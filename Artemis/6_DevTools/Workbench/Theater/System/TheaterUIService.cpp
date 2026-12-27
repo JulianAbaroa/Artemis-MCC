@@ -83,6 +83,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteNote;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapChange;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
     using DevTools::Workbench::Theater::Type::TheaterMapFacts;
@@ -105,6 +106,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
+    using DevTools::Workbench::TheaterPlan::System::ShouldKeepLocalOut;
     using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
@@ -220,12 +222,12 @@ namespace DevTools::Workbench::Theater::System
         MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
         TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
         const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-        const BenchUIStore& benchUIStore, PresetService& presetService) :
+        const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore) :
         m_Log(log), m_SettingsStore(settingsStore), m_MatchConfigStore(matchConfigStore), m_MatchConfigService(matchConfigService),
         m_MatchCycleStore(matchCycleStore), m_MatchSetupService(matchSetupService), m_EntryInjectionStore(entryInjectionStore), m_DirectorStore(directorStore),
         m_TheaterStore(theaterStore), m_TheaterUIStore(theaterUIStore), m_TickStore(tickStore), m_PuppetRequestStore(puppetRequestStore),
         m_DrawCaptureStore(drawCaptureStore), m_LifecycleStore(lifecycleStore), m_MapVariantService(mapVariantService), m_BridgeService(bridgeService),
-        m_BenchUIStore(benchUIStore), m_PresetService(presetService)
+        m_BenchUIStore(benchUIStore), m_PresetService(presetService), m_LocalSpawnStore(localSpawnStore)
     {
     }
 
@@ -247,6 +249,13 @@ namespace DevTools::Workbench::Theater::System
         if (!m_TheaterUIStore.GetPlay().IsRequested) this->StartWithEngine(engineStarts, isMatchRunning);
 
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
+        m_LocalSpawnStore.SetTheaterOn(ShouldKeepLocalOut(TheaterLocalFacts{
+            .IsOptionOn = m_TheaterUIStore.IsPlayerKeptOut(),
+            .IsPlayLaunched = play.IsRequested && play.IsBotLaunched,
+            .PlayStart = play.MatchStart,
+            .LaunchedStart = m_LaunchedStart,
+            .RunningStart = isMatchRunning ? engineStarts : 0,
+        }));
         if (!play.IsRequested) return;
 
         // note: Match N (the Nth start) is destroyed once the destroys reach N.
@@ -312,6 +321,7 @@ namespace DevTools::Workbench::Theater::System
             this->LoadRuns(play.Map);
             play.IsRunsAsked = true;
             play.MatchStart = engineStarts;
+            if (play.IsBotLaunched) m_LaunchedStart = engineStarts;
             break;
         case TheaterAction::DrawGhosts:
             m_EntryInjectionStore.SetDrawingGhosts(true);
@@ -560,6 +570,11 @@ namespace DevTools::Workbench::Theater::System
         if (ImGui::Checkbox("Start when game engine starts", &isStartWithEngine)) m_TheaterUIStore.SetStartWithEngine(isStartWithEngine);
         StatusGuiService::ShowTooltip("Every match that starts on the map of the runs plays the runs of the training by itself, as Auto-play on match start does "
             "for the director. It never leaves or launches a match. Stop leaves the match that runs alone. Saved.");
+
+        bool isPlayerKeptOut{ m_TheaterUIStore.IsPlayerKeptOut() };
+        if (ImGui::Checkbox("Keep my player out", &isPlayerKeptOut)) m_TheaterUIStore.SetPlayerKeptOut(isPlayerKeptOut);
+        StatusGuiService::ShowTooltip("Your player does not spawn in the match Play launches, until it ends. Untick it to come in. In a match you started yourself "
+            "nothing changes. Saved.");
 
         if (!play.IsRequested)
         {
@@ -957,7 +972,10 @@ namespace DevTools::Workbench::Theater::System
         m_Log.Message("[TheaterUIService] INFO: Play {} on {} (runs recorded on {}).", training, config.empty() ? std::string{ "the match that runs now" } : config,
             runsMapVariant.empty() ? std::string{ "an unknown map" } : runsMapVariant);
 
-        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .Config = std::move(config) });
+        // note: A match an earlier Play launched has its bot still, which is hidden again. One the user started has none.
+        const std::uint64_t engineStarts{ m_MatchCycleStore.GetEngineStarts() };
+        const bool isBotThere{ m_LaunchedStart != 0 && m_LaunchedStart == engineStarts && engineStarts > m_MatchCycleStore.GetEngineDestroys() };
+        m_TheaterUIStore.SetPlay(TheaterPlay{ .IsRequested = true, .IsBotLaunched = isBotThere, .Config = std::move(config) });
     }
 
     auto TheaterUIService::StartWithEngine(std::uint64_t engineStarts, bool isMatchRunning) -> void

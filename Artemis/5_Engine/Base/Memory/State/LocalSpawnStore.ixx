@@ -4,9 +4,9 @@ import std;
 
 export namespace Engine::Base::Memory::State
 {
-    // Whether the first local player is kept out of the match (Q128): the spawn hook refuses his biped. Two independent requests, the option of the
-    // Viewer and the key of the bench for one match, so the bench can turn it on for a match and leave the option as the user had it.
-    // note: Atomics only: the Viewer and the bench threads write them and the game thread reads them inside the hook.
+    // Whether the first local player is kept out of the match (Q128): the spawn hook refuses his biped. Three independent requests, the option of the
+    // Viewer, the key of the bench for one match and the theater for the match it launched, so each one ends its own and leaves the option as the user had it.
+    // note: Atomics only: the Viewer, the bench and the theater threads write them and the game thread reads them inside the hook.
     class LocalSpawnStore
     {
     public:
@@ -22,7 +22,10 @@ export namespace Engine::Base::Memory::State
         auto IsBenchOn() const -> bool;
         auto SetBenchOn(bool isOn) -> void;
 
-        // return: Whether either request is on.
+        auto IsTheaterOn() const -> bool;
+        auto SetTheaterOn(bool isOn) -> void;
+
+        // return: Whether any of the requests is on.
         auto IsKeptOut() const -> bool;
 
         // Counts a spawn the hook refused.
@@ -43,6 +46,7 @@ export namespace Engine::Base::Memory::State
     private:
         std::atomic<bool> m_IsOptionOn{ false };
         std::atomic<bool> m_IsBenchOn{ false };
+        std::atomic<bool> m_IsTheaterOn{ false };
         std::atomic<std::uint32_t> m_BlockedCount{ 0 };
         std::atomic<std::uint32_t> m_UnresolvedCount{ 0 };
     };

@@ -27,6 +27,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
     using DevTools::Workbench::Theater::Type::TheaterMapFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapNoteFacts;
@@ -275,6 +276,14 @@ namespace DevTools::Workbench::TheaterPlan::System
         if (isOthersHide) return std::nullopt;
 
         return wanted;
+    }
+
+    auto ShouldKeepLocalOut(const TheaterLocalFacts& facts) -> bool
+    {
+        if (!facts.IsOptionOn) return false;
+
+        const bool isMatchToCome{ facts.IsPlayLaunched && facts.PlayStart == 0 };
+        return isMatchToCome || (facts.LaunchedStart != 0 && facts.LaunchedStart == facts.RunningStart);
     }
 
     auto ShouldLaunchElites(const TheaterEliteFacts& facts) -> bool

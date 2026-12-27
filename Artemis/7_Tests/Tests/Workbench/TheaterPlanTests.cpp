@@ -27,6 +27,7 @@ namespace
     using DevTools::Workbench::Theater::Type::TheaterEliteFacts;
     using DevTools::Workbench::Theater::Type::TheaterFacts;
     using DevTools::Workbench::Theater::Type::TheaterFailure;
+    using DevTools::Workbench::Theater::Type::TheaterLocalFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapCleanup;
     using DevTools::Workbench::Theater::Type::TheaterMapFacts;
     using DevTools::Workbench::Theater::Type::TheaterMapNoteFacts;
@@ -45,6 +46,7 @@ namespace
     using DevTools::Workbench::TheaterPlan::System::IsRoundOfMap;
     using DevTools::Workbench::TheaterPlan::System::ListTrainings;
     using DevTools::Workbench::TheaterPlan::System::MakeElitesPreset;
+    using DevTools::Workbench::TheaterPlan::System::ShouldKeepLocalOut;
     using DevTools::Workbench::TheaterPlan::System::ShouldLaunchElites;
     using DevTools::Workbench::TheaterPlan::System::ShouldStartWithEngine;
 
@@ -400,6 +402,27 @@ TEST(TheaterPlanTests, TheBotOfAFilmIsHiddenOnceItsOwnModelHasATemplate)
     facts.BipedsWithoutTemplate = 0;
     facts.IsBotTemplateReady = false;
     EXPECT_FALSE(DecideBotHide(facts).has_value());
+}
+
+TEST(TheaterPlanTests, TheLocalPlayerIsKeptOutOfTheMatchThePlayLaunchedUntilItEnds)
+{
+    // From the launch, before the match runs, so he does not spawn even once.
+    EXPECT_TRUE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsOptionOn = true, .IsPlayLaunched = true }));
+
+    // While that match runs, with the Play or after Stop, and not in the next one.
+    TheaterLocalFacts facts{ .IsOptionOn = true, .IsPlayLaunched = true, .PlayStart = 4, .LaunchedStart = 4, .RunningStart = 4 };
+    EXPECT_TRUE(ShouldKeepLocalOut(facts));
+    facts.IsPlayLaunched = false;
+    facts.PlayStart = 0;
+    EXPECT_TRUE(ShouldKeepLocalOut(facts));
+    facts.RunningStart = 5;
+    EXPECT_FALSE(ShouldKeepLocalOut(facts));
+    facts.RunningStart = 0;
+    EXPECT_FALSE(ShouldKeepLocalOut(facts));
+
+    // Never with the option off, nor in a match the user started.
+    EXPECT_FALSE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsPlayLaunched = true, .LaunchedStart = 4, .RunningStart = 4 }));
+    EXPECT_FALSE(ShouldKeepLocalOut(TheaterLocalFacts{ .IsOptionOn = true, .RunningStart = 4 }));
 }
 
 TEST(TheaterPlanTests, AFilmIsLaunchedWithElitesOnceWhenTheirModelIsMissing)

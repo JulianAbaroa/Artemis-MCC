@@ -6,6 +6,7 @@ import Engine.Base.Lifecycle.State;
 import Engine.Base.MapVariant.System;
 import Engine.Base.MatchSetup.System;
 import Engine.Base.Preset.System;
+import Engine.Base.Memory.State;
 import Engine.Base.Puppet.Type;
 import Engine.Base.Puppet.State;
 import Engine.Match.State;
@@ -45,6 +46,7 @@ export namespace DevTools::Workbench::Theater::System
         using MapVariantService = Engine::Base::MapVariant::System::MapVariantService;
         using MatchSetupService = Engine::Base::MatchSetup::System::MatchSetupService;
         using PresetService = Engine::Base::Preset::System::PresetService;
+        using LocalSpawnStore = Engine::Base::Memory::State::LocalSpawnStore;
         using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
         using MatchConfigService = Engine::Match::System::MatchConfigService;
@@ -70,7 +72,7 @@ export namespace DevTools::Workbench::Theater::System
             MatchCycleStore& matchCycleStore, MatchSetupService& matchSetupService, EntryInjectionStore& entryInjectionStore, const DirectorStore& directorStore,
             TheaterStore& theaterStore, TheaterUIStore& theaterUIStore, const TickStore& tickStore, PuppetRequestStore& puppetRequestStore,
             const DrawCaptureStore& drawCaptureStore, LifecycleStore& lifecycleStore, MapVariantService& mapVariantService, const BridgeService& bridgeService,
-            const BenchUIStore& benchUIStore, PresetService& presetService);
+            const BenchUIStore& benchUIStore, PresetService& presetService, LocalSpawnStore& localSpawnStore);
         ~TheaterUIService() = default;
 
         TheaterUIService(const TheaterUIService&) = delete;
@@ -102,11 +104,15 @@ export namespace DevTools::Workbench::Theater::System
         const BridgeService& m_BridgeService;
         const BenchUIStore& m_BenchUIStore;
         PresetService& m_PresetService;
+        LocalSpawnStore& m_LocalSpawnStore;
 
         // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
         ObjectHide m_BotHide{};
         // The definition of the last biped of the bot, for the frames in which it has none.
         std::uint32_t m_BotDefinition{ 0 };
+
+        // The engine start of the last match a Play launched, so another Play in that same match still has its bot (BOT7 4). 0 for none.
+        std::uint64_t m_LaunchedStart{ 0 };
 
         // The launch with Elites under way (BOT7 2), and the configurations that had one and the ones that lacked the model of a biped since the game was opened.
         TheaterEliteNote m_EliteNote{};

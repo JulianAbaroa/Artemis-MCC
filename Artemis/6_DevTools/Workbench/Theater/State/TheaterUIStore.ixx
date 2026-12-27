@@ -73,6 +73,10 @@ export namespace DevTools::Workbench::Theater::State
         auto IsStartWithEngine() const -> bool;
         auto SetStartWithEngine(bool isOn) -> void;
 
+        // Keep my player out (BOT7 4): the local player does not spawn in the matches a Play launches. On by default. Saved.
+        auto IsPlayerKeptOut() const -> bool;
+        auto SetPlayerKeptOut(bool isOn) -> void;
+
         // The last engine start a Play ended or was stopped on, so Start when game engine starts does not start it again in that match. 0 for none. Not saved.
         auto GetHandledStart() const -> std::uint64_t;
         auto SetHandledStart(std::uint64_t engineStarts) -> void;
@@ -81,7 +85,7 @@ export namespace DevTools::Workbench::Theater::State
         auto GetMeasureInput() -> TheaterMeasureInput&;
 
 
-        // Writes the runs folder, the training, the configuration of each training and Start when game engine starts as "<prefix><key>=<value>" lines.
+        // Writes the runs folder, the training, the configuration of each training and the two options as "<prefix><key>=<value>" lines.
         // note: A name with a line break or an equals sign is not written, because the line could not be read back.
         auto Save(std::ostream& stream) const -> void;
 
@@ -100,6 +104,7 @@ export namespace DevTools::Workbench::Theater::State
         TheaterLoadRequest m_Request{};
         TheaterPlay m_Play{};
         bool m_IsStartWithEngine{ false };
+        bool m_IsPlayerKeptOut{ true };
         std::uint64_t m_HandledStart{ 0 };
         TheaterMeasureInput m_MeasureInput{};
     };

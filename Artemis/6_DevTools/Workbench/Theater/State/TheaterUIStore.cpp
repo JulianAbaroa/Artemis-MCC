@@ -15,6 +15,7 @@ namespace
     constexpr std::string_view k_RunsFolderKey{ "RunsFolder" };
     constexpr std::string_view k_TrainingKey{ "Training" };
     constexpr std::string_view k_StartWithEngineKey{ "StartWithEngine" };
+    constexpr std::string_view k_PlayerKeptOutKey{ "PlayerKeptOut" };
     // The configuration of a training is saved as Map.<training>.
     constexpr std::string_view k_MapKeyPrefix{ "Map." };
 
@@ -147,6 +148,16 @@ namespace DevTools::Workbench::Theater::State
         m_IsStartWithEngine = isOn;
     }
 
+    auto TheaterUIStore::IsPlayerKeptOut() const -> bool
+    {
+        return m_IsPlayerKeptOut;
+    }
+
+    auto TheaterUIStore::SetPlayerKeptOut(bool isOn) -> void
+    {
+        m_IsPlayerKeptOut = isOn;
+    }
+
     auto TheaterUIStore::GetHandledStart() const -> std::uint64_t
     {
         return m_HandledStart;
@@ -169,6 +180,7 @@ namespace DevTools::Workbench::Theater::State
         if (IsSavable(folder)) stream << k_TheaterPreferencePrefix << k_RunsFolderKey << '=' << folder << '\n';
         if (IsSavable(m_Training)) stream << k_TheaterPreferencePrefix << k_TrainingKey << '=' << m_Training << '\n';
         stream << k_TheaterPreferencePrefix << k_StartWithEngineKey << '=' << (m_IsStartWithEngine ? '1' : '0') << '\n';
+        stream << k_TheaterPreferencePrefix << k_PlayerKeptOutKey << '=' << (m_IsPlayerKeptOut ? '1' : '0') << '\n';
 
         for (const auto& [training, config] : m_MapConfigs)
         {
@@ -194,6 +206,10 @@ namespace DevTools::Workbench::Theater::State
         else if (key == k_StartWithEngineKey)
         {
             m_IsStartWithEngine = value == "1";
+        }
+        else if (key == k_PlayerKeptOutKey)
+        {
+            m_IsPlayerKeptOut = value == "1";
         }
         else if (key.starts_with(k_MapKeyPrefix) && key.size() > k_MapKeyPrefix.size())
         {

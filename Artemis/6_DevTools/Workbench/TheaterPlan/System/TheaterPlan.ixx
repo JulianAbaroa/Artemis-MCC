@@ -43,6 +43,10 @@ export namespace DevTools::Workbench::TheaterPlan::System
     // rounds), and shown again when one lacks it or the Play ends. A draw capture under way, or a hide another one asked, is left alone.
     auto DecideBotHide(const Theater::Type::TheaterBotFacts& facts) -> std::optional<Engine::Base::Puppet::Type::ObjectHide>;
 
+    // return: Whether the local player is kept out: from the launch of a Play until its match ends, also after Stop, for a player that came back in the middle of it
+    // could not be taken out again. Never in a match the user started.
+    auto ShouldKeepLocalOut(const Theater::Type::TheaterLocalFacts& facts) -> bool;
+
     // return: Whether a film is launched with every player an Elite: once for a configuration, when a Play on it lacked the model of a biped, or when a Spartan is
     // saved and no Elite ever was.
     auto ShouldLaunchElites(const Theater::Type::TheaterEliteFacts& facts) -> bool;

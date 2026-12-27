@@ -25,9 +25,19 @@ namespace Engine::Base::Memory::State
         m_IsBenchOn.store(isOn, std::memory_order_relaxed);
     }
 
+    auto LocalSpawnStore::IsTheaterOn() const -> bool
+    {
+        return m_IsTheaterOn.load(std::memory_order_relaxed);
+    }
+
+    auto LocalSpawnStore::SetTheaterOn(bool isOn) -> void
+    {
+        m_IsTheaterOn.store(isOn, std::memory_order_relaxed);
+    }
+
     auto LocalSpawnStore::IsKeptOut() const -> bool
     {
-        return this->IsOptionOn() || this->IsBenchOn();
+        return this->IsOptionOn() || this->IsBenchOn() || this->IsTheaterOn();
     }
 
     auto LocalSpawnStore::CountBlocked() -> bool
