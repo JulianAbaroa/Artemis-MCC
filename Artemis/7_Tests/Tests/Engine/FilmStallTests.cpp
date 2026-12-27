@@ -246,6 +246,17 @@ TEST(HostLookTests, LooksAtTheWindowOfThisProcess)
 {
     MemoryReaderService reader{};
     const HostLookService service{ reader };
-    const WindowSight window{ service.LookAtWindow() };
-    if (window.Thread == 0) EXPECT_EQ(window, WindowSight{});
+
+    // Out of the screen, without a button in the taskbar and without taking the focus. The largest one of the process is the one that is looked at.
+    const HWND window{ CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, -30000, -30000, 9000, 9000, nullptr, nullptr,
+        nullptr, nullptr) };
+    ASSERT_NE(window, nullptr);
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    const WindowSight sight{ service.LookAtWindow() };
+    ShowWindow(window, SW_SHOWMINNOACTIVE);
+    const WindowSight minimized{ service.LookAtWindow() };
+    DestroyWindow(window);
+
+    EXPECT_EQ(sight, (WindowSight{ .Thread = GetCurrentThreadId() }));
+    EXPECT_EQ(minimized, (WindowSight{ .Thread = GetCurrentThreadId(), .IsMinimized = true }));
 }

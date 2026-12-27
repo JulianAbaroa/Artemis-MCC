@@ -42,6 +42,10 @@ is open (`MatchCycleStore::IsLobbyOpen`) or as Failed with the reason (150 s in 
 `Resolve` checks the build (timestamp, start of the functions, prologues) before the probe hooks go in: with another one, ERROR and every request fails.
 
 The same service opens the Theater (0x32c42c) instead of the lobby when the request says so (`LobbyOpenTarget::Theatre`): the same way to the main menu and the same checks before the button.
+From one to the other it goes back to the main menu first (BOT5), once per request and with 20 s to get there: it writes the lobby mode 0 (0x34ee9c), as the back buttons do, in the session of this PC (0x34cef8 with 0) from the Theater and
+in the one of the squad (1) from the lobby. Only the screen that is not the one asked for, quiet for 1 s, with no dialog, no game in the loader, the squad as host, the lobby mode of that screen (6 or 12, so Forge is never left) and
+its button free: in the Theater the list ready and the byte +0x241 clear, in the lobby the state 2 (+0x1700), its content loaded (+0x17b7), not blocked (+0x17b8), in any step of its setup. The report of the last match may be open over the lobby: MCC closes it with it. Right before the write it asks MCC
+whether the countdown of the squad runs (0x34d1e4) and how many players it has (0x3a0fcc): with one of the two it waits, because MCC would ask whether to take the others along, and also while a launch is pending in the lobby. A request made with a game running fails at once. Without one of these functions the screens are left by hand.
 
 A film of the Theater by its path (BOT4), only for a request in the `FilmQueueStore`. Three pieces, so the thread of MCC never touches the disk:
 - `FilmFolderService` (film thread). MCC lists only its `Movie` folder, and when the Theater opens or a game closes it keeps the 12 newest films and deletes the rest (0x47b300). `Prepare` first keeps every film of the user in danger
@@ -51,7 +55,7 @@ A film of the Theater by its path (BOT4), only for a request in the `FilmQueueSt
 - `FilmOpenService` (MCC thread, `LifecycleUpdateDetour`, after `LobbyOpenService`). `Decide` (pure) asks for the Theater, waits until it is quiet for 1 s with its list ready and no dialog, finds the film by its file name among the
   ones of Reach, writes its id in the screen (`+0xff4`), calls START (0x35b3ec) and checks that the path MCC took is the one of the film. If the film is not listed it goes back to the main menu once (0x34ee9c with the session of
   0x34cef8 and mode 0, what the back button does) and in again, so MCC lists again. Ready when the film is in the game, Failed with the reason (240 s to START, 30 s to begin to load, 180 s to be in the game). A running game is never touched. `FilmOpenStore::AskCancel` gives it up before START, and the way to the Theater ends with it.
-  A request `LeaveFilm` takes MCC out of the film (`DecideLeave`, pure): it calls 0x1edbe4 once, the function of the pause menu, and is Ready when MCC is quiet for 1 s in the Theater or in the main menu, Failed after 60 s. A game
+  A request `LeaveFilm` takes MCC out of the film (`DecideLeave`, pure): it calls 0x1edbe4 once, the function of the pause menu, and is Ready when MCC is quiet for 1 s in the Theater or in the main menu, Failed after 60 s, which count from the first frame of MCC and not from the request, because MCC may not draw meanwhile. A game
   that is not a film is never left, nor a film with another path than the one of the request.
 - `FilmQueueService` (film thread) joins both. A request opens one film and leaves it playing, or records a list: for each film it prepares the folder, opens it, waits until its `.gmatch` is closed (`FilmQueueStore::AddSavedMatch`, which
   `Mod` calls from the writer of the matches), copies the next film, so MCC lists it when it comes back, and leaves. Each film ends as Saved, Closed (MCC closed it at its first second), NotListed, Failed (the reason is in the message: a

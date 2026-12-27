@@ -38,8 +38,8 @@ export namespace Engine::Match
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
             m_LobbyProbeService(service.m_SettingsStore, base.m_MemoryReaderService),
             m_FilmProbeService(base.m_MemoryReaderService, m_LobbyProbeService),
-            m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_LobbyOpenStore,
-                m_MatchCycleStore),
+            m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService,
+                m_LobbyOpenStore, m_MatchConfigStore, m_MatchCycleStore),
             m_FilmOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService, m_LobbyOpenStore,
                 m_FilmOpenStore),
             m_FilmFolderService(service.m_Log),

@@ -42,6 +42,69 @@ export namespace Engine::Match::Type::LobbyOpen
     // note: It only asks. When it says no the click shows a dialog to install the game, so it is asked before.
     using IsGameInstalledFunction = auto(__fastcall*)(std::int32_t game, std::int32_t part) -> bool;
 
+    // Signature of the getter of a session of the menus (0x34cef8), which makes both on its first call.
+    // param kind: 0 for the one of this PC, 1 for the one of the squad.
+    using GetMenuSessionFunction = auto(__fastcall*)(std::int32_t kind) -> void*;
+
+    // Signature of the function that writes the lobby mode of a session (0x34ee9c), from which MCC deduces its screen.
+    using SetLobbyModeFunction = auto(__fastcall*)(void* session, std::uint8_t mode) -> void;
+
+    inline constexpr std::uint32_t k_GetMenuSessionRva{ 0x34CEF8 };
+    inline constexpr std::uint32_t k_SetLobbyModeRva{ 0x34EE9C };
+
+    // The function of the Theater button is a call to the first and a jump to the second: their displacements in it, and the instruction after each.
+    inline constexpr std::size_t k_GetMenuSessionDisplacementOffset{ 10 };
+    inline constexpr std::size_t k_GetMenuSessionNextInstructionOffset{ 14 };
+    inline constexpr std::size_t k_SetLobbyModeDisplacementOffset{ 27 };
+    inline constexpr std::size_t k_SetLobbyModeNextInstructionOffset{ 31 };
+
+    // What the back button of the Theater passes: the session of this PC and the mode of the main menu. It does nothing while the byte is set.
+    inline constexpr std::int32_t k_LocalSessionKind{ 0 };
+    inline constexpr std::uint8_t k_BackLobbyMode{ 0 };
+    inline constexpr std::size_t k_TheatreIsBackBlockedOffset{ 0x241 };
+
+    // The back button of the custom games lobby (0x4dfd90, 0x4e0c7c) writes the same mode in the session of the squad. It takes no key while its screen is not ready:
+    // the state, the byte that says that its content is loaded and the one that blocks it. From the
+    // steps of the setup after the first (map, game type, options, ready) the button goes one step back instead: Artemis writes the mode from any of them, as MCC does when it
+    // takes the lobby away itself (0x1fc21c).
+    inline constexpr std::int32_t k_SquadSessionKind{ 1 };
+    inline constexpr std::string_view k_CustomGamesScreenName{ "MultiplayerCustomGame" };
+    inline constexpr std::size_t k_LobbyScreenStateOffset{ 0x1700 };
+    inline constexpr std::int32_t k_LobbyScreenReadyState{ 2 };
+    inline constexpr std::size_t k_LobbyScreenIsLoadedOffset{ 0x17B7 };
+    inline constexpr std::size_t k_LobbyScreenIsBlockedOffset{ 0x17B8 };
+
+    // Signature of the check of the countdown of a session (0x34d1e4), which both back buttons or their screens make first. It only reads.
+    using IsCountingDownFunction = auto(__fastcall*)(void* session) -> bool;
+
+    // Signature of the count of the players of the squad (0x3a0fcc). With more than one MCC asks whether to take them along.
+    using CountSquadFunction = auto(__fastcall*)() -> std::int32_t;
+
+    inline constexpr std::uint32_t k_IsCountingDownRva{ 0x34D1E4 };
+    inline constexpr std::uint32_t k_CountSquadRva{ 0x3A0FCC };
+
+    // The displacements are the functions of the network layer.
+    inline constexpr Signature k_IsCountingDownPrologue
+    {
+        "IsCountingDownPrologue",
+        "40 53 48 83 EC 20 33 DB 39 19 75 08 FF 15 ?? ?? ?? ?? EB 06 FF 15 ?? ?? ?? ?? 48 85 C0 74 06 8A 58 0E C0 EB 07 8A C3 48 83 C4 20 5B C3"
+    };
+
+    inline constexpr Signature k_CountSquadPrologue
+    {
+        "CountSquadPrologue",
+        "4C 8B DC 48 83 EC 68 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 50 33 C0 C7 44 24 40 01 00 00 00 49 89 43 D0 4D 8D 4B D8 49 89 43 C8 45 33 C0"
+    };
+
+    // Functions with which MCC goes back to its main menu, as its back buttons do.
+    struct LobbyBackFunctions
+    {
+        GetMenuSessionFunction GetMenuSession{ nullptr };
+        SetLobbyModeFunction SetLobbyMode{ nullptr };
+        IsCountingDownFunction IsCountingDown{ nullptr };
+        CountSquadFunction CountSquad{ nullptr };
+    };
+
     // Functions of MCC the opening calls, and the base of its image.
     struct LobbyOpenFunctions
     {
@@ -53,6 +116,8 @@ export namespace Engine::Match::Type::LobbyOpen
         IsGameInstalledFunction IsGameInstalled{ nullptr };
         // Null if it was not found: then only the lobby can be opened.
         OpenTheatreFunction OpenTheatre{ nullptr };
+        // Nothing if one of them was not found: then MCC is not taken out of the Theater nor of the lobby.
+        std::optional<LobbyBackFunctions> Back{};
     };
 
     inline constexpr std::uint32_t k_FindDefaultMapsRva{ 0x210A50 };
@@ -102,9 +167,12 @@ export namespace Engine::Match::Type::LobbyOpen
     // States of the UI, its active phase, and the lobby mode of the main menu.
     inline constexpr std::int32_t k_MainMenuState{ 3 };
     inline constexpr std::int32_t k_PressStartState{ 4 };
+    inline constexpr std::int32_t k_CustomGamesState{ 10 };
     inline constexpr std::int32_t k_TheatreState{ 18 };
     inline constexpr std::int32_t k_ActivePhase{ 2 };
     inline constexpr std::int32_t k_MainMenuMode{ 0 };
+    inline constexpr std::int32_t k_CustomGamesMode{ 6 };
+    inline constexpr std::int32_t k_TheatreMode{ 12 };
 
     // States of the squad with which MCC deduces the screen from the lobby mode: established as host, and the two of a host migration.
     inline constexpr std::array<std::int32_t, 3> k_SquadHostStates{ 8, 10, 11 };
@@ -185,14 +253,24 @@ export namespace Engine::Match::Type::LobbyOpen
         // The globals each of the two calls needs are there.
         bool CanSignIn{ false };
         bool CanOpenLobby{ false };
+
+        // The functions to go back are there, and the back button of the screen that is open, the Theater or the lobby, would do something.
+        bool CanGoBack{ false };
+
+        // Of the loader of games, 0 without a game.
+        std::int32_t LoaderPhase{ 0 };
     };
 
-    // Screen from which one of the two calls can be made.
+    // Screen from which one of the calls can be made.
     enum class LobbyOpenPlace : std::uint8_t
     {
         None,
         PressStart,
-        MainMenu
+        MainMenu,
+        // The Theater, when the lobby is what was asked for.
+        Theatre,
+        // The custom games lobby, when the Theater is.
+        CustomGames
     };
 
     // What was already done for a request.
@@ -210,6 +288,11 @@ export namespace Engine::Match::Type::LobbyOpen
         // What the request last waited for, to tell it if the time ends.
         std::string Waiting{};
 
+        // MCC was taken back to its main menu, once per request, and it got there.
+        bool IsBackCalled{ false };
+        bool IsBackDone{ false };
+        std::chrono::steady_clock::time_point BackTime{};
+
         // The function of the click on Reach or on the Theater is called once per request.
         bool IsLobbyCalled{ false };
         std::chrono::steady_clock::time_point LobbyCallTime{};
@@ -219,7 +302,8 @@ export namespace Engine::Match::Type::LobbyOpen
     {
         None,
         SignIn,
-        OpenLobby
+        OpenLobby,
+        GoBack
     };
 
     // What to do on a frame, and what to tell about it.

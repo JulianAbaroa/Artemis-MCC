@@ -2,22 +2,30 @@ module Engine.Match.System;
 import :LobbyOpen;
 
 import Engine.Base.Host.Type;
+import Engine.Base.Hook.System;
 import Engine.Match.Type;
 import std;
 
 namespace
 {
+    using Engine::Base::Hook::System::ResolveRelative;
     using Engine::Match::Type::FilmProbe::OpenTheatreFunction;
+    using Engine::Match::Type::LobbyOpen::CountSquadFunction;
     using Engine::Match::Type::LobbyOpen::FindDefaultMapsFunction;
+    using Engine::Match::Type::LobbyOpen::GetMenuSessionFunction;
+    using Engine::Match::Type::LobbyOpen::IsCountingDownFunction;
     using Engine::Match::Type::LobbyOpen::IsGameInstalledFunction;
+    using Engine::Match::Type::LobbyOpen::LobbyBackFunctions;
     using Engine::Match::Type::LobbyOpen::LobbyOpenAction;
     using Engine::Match::Type::LobbyOpen::LobbyOpenFacts;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenStep;
     using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
     using Engine::Match::Type::LobbyOpen::MapRange;
+    using Engine::Match::Type::LobbyOpen::SetLobbyModeFunction;
     using Engine::Match::Type::LobbyProbe::GetSessionMapFunction;
     using Engine::Match::Type::LobbyProbe::OpenCustomGamesFunction;
+    using Engine::Match::Type::LobbyProbe::ProbeScreen;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
     using Engine::Match::Type::LobbyProbe::ProbeState;
     using Engine::Match::Type::LobbyProbe::StartSignInFunction;
@@ -25,21 +33,40 @@ namespace
     using Engine::Base::Host::Type::k_HostModuleName;
     using Engine::Match::Type::k_PreGameLifecycleState;
     using Engine::Match::Type::FilmProbe::k_OpenTheatrePrologue;
+    using Engine::Match::Type::FilmProbe::k_InGameLoaderPhase;
     using Engine::Match::Type::FilmProbe::k_OpenTheatreRva;
+    using Engine::Match::Type::FilmProbe::k_TheatreReadyStep;
+    using Engine::Match::Type::FilmProbe::k_TheatreStepOffset;
     using Engine::Match::Type::LobbyOpen::k_ActivePhase;
     using Engine::Match::Type::LobbyOpen::k_ActiveUser;
+    using Engine::Match::Type::LobbyOpen::k_BackLobbyMode;
     using Engine::Match::Type::LobbyOpen::k_ControllerSize;
+    using Engine::Match::Type::LobbyOpen::k_CountSquadPrologue;
+    using Engine::Match::Type::LobbyOpen::k_CountSquadRva;
+    using Engine::Match::Type::LobbyOpen::k_CustomGamesMode;
+    using Engine::Match::Type::LobbyOpen::k_CustomGamesScreenName;
+    using Engine::Match::Type::LobbyOpen::k_CustomGamesState;
     using Engine::Match::Type::LobbyOpen::k_DefaultMapKind;
     using Engine::Match::Type::LobbyOpen::k_DialogScreenSuffix;
     using Engine::Match::Type::LobbyOpen::k_FindDefaultMapsPrologue;
     using Engine::Match::Type::LobbyOpen::k_FindDefaultMapsRva;
     using Engine::Match::Type::LobbyOpen::k_GameConfigurationRva;
+    using Engine::Match::Type::LobbyOpen::k_GetMenuSessionDisplacementOffset;
+    using Engine::Match::Type::LobbyOpen::k_GetMenuSessionNextInstructionOffset;
+    using Engine::Match::Type::LobbyOpen::k_GetMenuSessionRva;
     using Engine::Match::Type::LobbyOpen::k_InstalledGamesRva;
     using Engine::Match::Type::LobbyOpen::k_InstallerCheckOffset;
     using Engine::Match::Type::LobbyOpen::k_InstallerRva;
+    using Engine::Match::Type::LobbyOpen::k_IsCountingDownPrologue;
+    using Engine::Match::Type::LobbyOpen::k_IsCountingDownRva;
     using Engine::Match::Type::LobbyOpen::k_IsGameInstalledPrologue;
     using Engine::Match::Type::LobbyOpen::k_IsGameInstalledRva;
     using Engine::Match::Type::LobbyOpen::k_IsUserWaitingRva;
+    using Engine::Match::Type::LobbyOpen::k_LobbyScreenIsBlockedOffset;
+    using Engine::Match::Type::LobbyOpen::k_LobbyScreenIsLoadedOffset;
+    using Engine::Match::Type::LobbyOpen::k_LobbyScreenReadyState;
+    using Engine::Match::Type::LobbyOpen::k_LobbyScreenStateOffset;
+    using Engine::Match::Type::LobbyOpen::k_LocalSessionKind;
     using Engine::Match::Type::LobbyOpen::k_MainMenuMode;
     using Engine::Match::Type::LobbyOpen::k_MainMenuScreen;
     using Engine::Match::Type::LobbyOpen::k_MainMenuState;
@@ -51,7 +78,13 @@ namespace
     using Engine::Match::Type::LobbyOpen::k_QuietTime;
     using Engine::Match::Type::LobbyOpen::k_ReachInstallId;
     using Engine::Match::Type::LobbyOpen::k_ReachTitle;
+    using Engine::Match::Type::LobbyOpen::k_SetLobbyModeDisplacementOffset;
+    using Engine::Match::Type::LobbyOpen::k_SetLobbyModeNextInstructionOffset;
+    using Engine::Match::Type::LobbyOpen::k_SetLobbyModeRva;
     using Engine::Match::Type::LobbyOpen::k_SquadHostStates;
+    using Engine::Match::Type::LobbyOpen::k_SquadSessionKind;
+    using Engine::Match::Type::LobbyOpen::k_TheatreIsBackBlockedOffset;
+    using Engine::Match::Type::LobbyOpen::k_TheatreMode;
     using Engine::Match::Type::LobbyOpen::k_TheatreState;
     using Engine::Match::Type::LobbyOpen::k_WaitingUserRva;
     using Engine::Match::Type::LobbyProbe::k_ControllerTitleOffset;
@@ -77,6 +110,9 @@ namespace
 
     // How long MCC has to show the lobby after the click. By hand it took 51 ms.
     constexpr seconds k_LobbyTimeout{ 20 };
+
+    // How long MCC has to be in its main menu after it is taken back to it.
+    constexpr seconds k_MainMenuTimeout{ 20 };
 
     auto Fail(std::string message) -> LobbyOpenStep
     {
@@ -118,14 +154,39 @@ namespace Engine::Match::System
         const std::uintptr_t openTheatre{ m_AOBService.FindFunctionAtRva(k_OpenTheatrePrologue, k_OpenTheatreRva, k_LobbyProbeWindow,
             k_HostModuleName) };
 
+        // The same for the way back to the main menu: without one of its functions MCC is only taken forward.
+        const std::uintptr_t isCountingDown{ m_AOBService.FindFunctionAtRva(k_IsCountingDownPrologue, k_IsCountingDownRva, k_LobbyProbeWindow,
+            k_HostModuleName) };
+        const std::uintptr_t countSquad{ m_AOBService.FindFunctionAtRva(k_CountSquadPrologue, k_CountSquadRva, k_LobbyProbeWindow, k_HostModuleName) };
+        auto back{ LobbyOpenService::FindSessionFunctions(openTheatre, openCustomGames - k_OpenCustomGamesRva) };
+        if (isCountingDown == 0 || countSquad == 0) back.reset();
+        if (back)
+        {
+            back->IsCountingDown = reinterpret_cast<IsCountingDownFunction>(isCountingDown);
+            back->CountSquad = reinterpret_cast<CountSquadFunction>(countSquad);
+        }
+        else m_Log.Message("[LobbyOpenService] WARNING: The way back to the main menu was not found, the Theater and the lobby have to be left by hand.");
+
         this->SetFunctions(LobbyOpenFunctions{ .ModuleBase = openCustomGames - k_OpenCustomGamesRva,
             .StartSignIn = reinterpret_cast<StartSignInFunction>(startSignIn),
             .OpenCustomGames = reinterpret_cast<OpenCustomGamesFunction>(openCustomGames),
             .GetSessionMap = reinterpret_cast<GetSessionMapFunction>(getSessionMap),
             .FindDefaultMaps = reinterpret_cast<FindDefaultMapsFunction>(findDefaultMaps),
             .IsGameInstalled = reinterpret_cast<IsGameInstalledFunction>(isGameInstalled),
-            .OpenTheatre = reinterpret_cast<OpenTheatreFunction>(openTheatre) });
+            .OpenTheatre = reinterpret_cast<OpenTheatreFunction>(openTheatre), .Back = back });
         return true;
+    }
+
+    auto LobbyOpenService::FindSessionFunctions(std::uintptr_t openTheatre, std::uintptr_t moduleBase) -> std::optional<LobbyBackFunctions>
+    {
+        if (openTheatre == 0) return std::nullopt;
+
+        const std::uintptr_t getSession{ ResolveRelative(openTheatre, k_GetMenuSessionDisplacementOffset, k_GetMenuSessionNextInstructionOffset) };
+        const std::uintptr_t setLobbyMode{ ResolveRelative(openTheatre, k_SetLobbyModeDisplacementOffset, k_SetLobbyModeNextInstructionOffset) };
+        if (getSession != moduleBase + k_GetMenuSessionRva || setLobbyMode != moduleBase + k_SetLobbyModeRva) return std::nullopt;
+
+        return LobbyBackFunctions{ .GetMenuSession = reinterpret_cast<GetMenuSessionFunction>(getSession),
+            .SetLobbyMode = reinterpret_cast<SetLobbyModeFunction>(setLobbyMode) };
     }
 
     auto LobbyOpenService::SetFunctions(const LobbyOpenFunctions& functions) -> void
@@ -175,6 +236,10 @@ namespace Engine::Match::System
         {
             if (std::string missing{ this->FindMissing() }; !missing.empty()) step = Wait(std::move(missing));
         }
+        else if (step.Action == LobbyOpenAction::GoBack)
+        {
+            if (std::string problem{ this->FindBackProblem(request->Target) }; !problem.empty()) step = Wait(std::move(problem));
+        }
 
         if (step.State == LobbyOpenState::Working) m_Progress.Waiting = step.Message;
 
@@ -186,6 +251,7 @@ namespace Engine::Match::System
 
         if (step.Action == LobbyOpenAction::SignIn) this->SignIn();
         else if (step.Action == LobbyOpenAction::OpenLobby) this->OpenLobby(request->Target);
+        else if (step.Action == LobbyOpenAction::GoBack) this->GoBack(request->Target);
     }
 
     auto LobbyOpenService::Decide(const LobbyOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
@@ -207,6 +273,9 @@ namespace Engine::Match::System
                 LobbyOpenService::DescribePlace(snapshot)));
         }
 
+        // It would open the lobby when the game ends, maybe under the hands of the user.
+        if (facts.LoaderPhase == k_InGameLoaderPhase) return Fail("A game is running, leave it first.");
+
         if (progress.IsLobbyCalled)
         {
             if (now - progress.LobbyCallTime < k_LobbyTimeout) return Wait(std::format("Button pressed, waiting for {}.", goal));
@@ -223,6 +292,15 @@ namespace Engine::Match::System
             progress.PlaceSince = now;
         }
 
+        // MCC takes some frames to leave the screen, and is in none for a moment.
+        if (progress.IsBackCalled && LobbyOpenService::IsQuietIn(snapshot, k_MainMenuState)) progress.IsBackDone = true;
+        if (progress.IsBackCalled && !progress.IsBackDone)
+        {
+            if (now - progress.BackTime < k_MainMenuTimeout) return Wait("Going back to the main menu.");
+
+            return Fail(std::format("MCC was not back in its main menu in {} s ({}).", k_MainMenuTimeout.count(), LobbyOpenService::DescribePlace(snapshot)));
+        }
+
         const bool isSigningIn{ progress.SignInCount > 0 && now - progress.SignInTime < k_SignInTimeout };
 
         if (place == LobbyOpenPlace::None)
@@ -234,7 +312,10 @@ namespace Engine::Match::System
 
             if (LobbyOpenService::IsDialogOpen(facts.Screens)) return Wait("A dialog of MCC is open, close it by hand.");
 
-            return Wait(isSigningIn ? "Signing in." : "Waiting for \"press start\" or the main menu.");
+            if (isSigningIn) return Wait("Signing in.");
+
+            return Wait(snapshot.Current.Id == (isTheatre ? k_CustomGamesState : k_TheatreState)
+                ? "Waiting until the screen that is open can be left (a game that closes, a dialog or another lobby)." : "Waiting for \"press start\" or the main menu.");
         }
 
         if (now - progress.PlaceSince < k_QuietTime) return Wait("Waiting for MCC to be quiet.");
@@ -242,6 +323,14 @@ namespace Engine::Match::System
         if (place == LobbyOpenPlace::MainMenu)
         {
             return { .Action = LobbyOpenAction::OpenLobby, .State = LobbyOpenState::Working, .Message = std::format("Main menu, opening {}.", goal) };
+        }
+
+        if (place == LobbyOpenPlace::Theatre || place == LobbyOpenPlace::CustomGames)
+        {
+            if (progress.IsBackCalled) return Fail(std::format("MCC left its main menu before {} was opened, somebody is using it.", goal));
+
+            return { .Action = LobbyOpenAction::GoBack, .State = LobbyOpenState::Working,
+                .Message = std::format("{} is open, going back to the main menu.", isTheatre ? "The custom games lobby" : "The Theater") };
         }
 
         if (isSigningIn) return Wait("Signing in.");
@@ -273,6 +362,14 @@ namespace Engine::Match::System
             && LobbyOpenService::IsHostInMenus(snapshot) && snapshot.Squad.Mode == k_MainMenuMode)
         {
             return LobbyOpenPlace::MainMenu;
+        }
+
+        // Only the way from one to the other: the one that was asked for is never left, and a lobby of another kind (Forge) neither.
+        if (facts.CanGoBack && facts.LoaderPhase == 0 && LobbyOpenService::IsHostInMenus(snapshot))
+        {
+            const bool isTheatre{ facts.Target == LobbyOpenTarget::Theatre };
+            if (!isTheatre && LobbyOpenService::IsQuietIn(snapshot, k_TheatreState) && snapshot.Squad.Mode == k_TheatreMode) return LobbyOpenPlace::Theatre;
+            if (isTheatre && LobbyOpenService::IsQuietIn(snapshot, k_CustomGamesState) && snapshot.Squad.Mode == k_CustomGamesMode) return LobbyOpenPlace::CustomGames;
         }
 
         return LobbyOpenPlace::None;
@@ -319,7 +416,29 @@ namespace Engine::Match::System
         return LobbyOpenFacts{ .Snapshot = snapshot, .Screens = m_LobbyProbeService.ReadScreens(m_Functions.ModuleBase), .Target = target,
             .IsLobbyReady = isReady,
             .IsUserWaiting = isUserWaiting, .CanSignIn = readGlobal(k_SignInRva) != 0,
-            .CanOpenLobby = isInstallerReady && readGlobal(k_MapCatalogRva) != 0 && readGlobal(k_GameConfigurationRva) != 0 };
+            .CanOpenLobby = isInstallerReady && readGlobal(k_MapCatalogRva) != 0 && readGlobal(k_GameConfigurationRva) != 0,
+            .CanGoBack = m_Functions.Back.has_value() && this->IsBackFree(snapshot.Current.Id),
+            .LoaderPhase = m_FilmProbeService.ReadLoaderPhase(m_Functions.ModuleBase) };
+    }
+
+    auto LobbyOpenService::IsBackFree(std::int32_t state) const -> bool
+    {
+        if (state != k_TheatreState && state != k_CustomGamesState) return false;
+
+        const std::vector<ProbeScreen> screens{ m_LobbyProbeService.ListScreens(m_Functions.ModuleBase) };
+        if (state == k_TheatreState)
+        {
+            const std::uintptr_t theatre{ FilmProbeService::FindTheatre(screens) };
+            return theatre != 0 && m_MemoryReaderService.Read<std::int32_t>(theatre, k_TheatreStepOffset) == k_TheatreReadyStep
+                && m_MemoryReaderService.Read<std::uint8_t>(theatre, k_TheatreIsBackBlockedOffset) == 0;
+        }
+
+        const auto lobby{ std::ranges::find(screens, k_CustomGamesScreenName, &ProbeScreen::Name) };
+        if (lobby == screens.end()) return false;
+
+        return m_MemoryReaderService.Read<std::int32_t>(lobby->Address, k_LobbyScreenStateOffset) == k_LobbyScreenReadyState
+            && m_MemoryReaderService.Read<std::uint8_t>(lobby->Address, k_LobbyScreenIsLoadedOffset) != 0
+            && m_MemoryReaderService.Read<std::uint8_t>(lobby->Address, k_LobbyScreenIsBlockedOffset) == 0;
     }
 
     auto LobbyOpenService::FindMissing() const -> std::string
@@ -330,6 +449,18 @@ namespace Engine::Match::System
         auto* catalog{ m_MemoryReaderService.Read<void*>(m_Functions.ModuleBase, k_MapCatalogRva) };
         const bool hasMaps{ catalog != nullptr && m_Functions.FindDefaultMaps(catalog, k_ReachTitle, &range) && range.Begin != nullptr };
         return hasMaps ? std::string{} : std::string{ "The maps of Reach are not loaded yet." };
+    }
+
+    auto LobbyOpenService::FindBackProblem(LobbyOpenTarget target) const -> std::string
+    {
+        if (target == LobbyOpenTarget::Theatre && m_MatchConfigStore.IsLaunchRequested()) return "A match is about to be launched from the lobby.";
+
+        // Decide found them. The countdown is of the squad in both screens.
+        void* squad{ m_Functions.Back->GetMenuSession(k_SquadSessionKind) };
+        if (squad == nullptr) return "MCC has no squad yet.";
+        if (m_Functions.Back->IsCountingDown(squad)) return "A countdown is running.";
+        if (m_Functions.Back->CountSquad() > 1) return "There is someone else in the squad, leave the screen by hand.";
+        return {};
     }
 
     auto LobbyOpenService::SignIn() -> void
@@ -362,6 +493,18 @@ namespace Engine::Match::System
         m_IsCalling = true;
         if (target == LobbyOpenTarget::Theatre) m_Functions.OpenTheatre(controller.data());
         else m_Functions.OpenCustomGames(controller.data(), 0, 0);
+        m_IsCalling = false;
+    }
+
+    auto LobbyOpenService::GoBack(LobbyOpenTarget target) -> void
+    {
+        m_Progress.IsBackCalled = true;
+        m_Progress.BackTime = steady_clock::now();
+
+        // Each screen writes the mode in the session its own button does.
+        m_IsCalling = true;
+        void* session{ m_Functions.Back->GetMenuSession(target == LobbyOpenTarget::Theatre ? k_SquadSessionKind : k_LocalSessionKind) };
+        if (session != nullptr) m_Functions.Back->SetLobbyMode(session, k_BackLobbyMode);
         m_IsCalling = false;
     }
 }

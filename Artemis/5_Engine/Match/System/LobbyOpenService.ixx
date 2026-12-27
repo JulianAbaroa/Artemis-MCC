@@ -1,6 +1,7 @@
 export module Engine.Match.System:LobbyOpen;
 
 import :LobbyProbe;
+import :FilmProbe;
 
 import Common.Log.System;
 import Engine.Base.Memory.System;
@@ -25,6 +26,7 @@ export namespace Engine::Match::System
         using AOBService = Engine::Base::Memory::System::AOBService;
         using MemoryReaderService = Engine::Base::Memory::System::MemoryReaderService;
 
+        using LobbyBackFunctions = Engine::Match::Type::LobbyOpen::LobbyBackFunctions;
         using LobbyOpenFacts = Engine::Match::Type::LobbyOpen::LobbyOpenFacts;
         using LobbyOpenFunctions = Engine::Match::Type::LobbyOpen::LobbyOpenFunctions;
         using LobbyOpenPlace = Engine::Match::Type::LobbyOpen::LobbyOpenPlace;
@@ -33,13 +35,15 @@ export namespace Engine::Match::System
         using LobbyOpenTarget = Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
         using ProbeSnapshot = Engine::Match::Type::LobbyProbe::ProbeSnapshot;
         using LobbyOpenStore = Engine::Match::State::LobbyOpenStore;
+        using MatchConfigStore = Engine::Match::State::MatchConfigStore;
         using MatchCycleStore = Engine::Match::State::MatchCycleStore;
 
     public:
         LobbyOpenService(Log& log, AOBService& aobService, MemoryReaderService& memoryReaderService, LobbyProbeService& lobbyProbeService,
-            LobbyOpenStore& lobbyOpenStore, MatchCycleStore& matchCycleStore) :
+            FilmProbeService& filmProbeService, LobbyOpenStore& lobbyOpenStore, MatchConfigStore& matchConfigStore, MatchCycleStore& matchCycleStore) :
             m_Log(log), m_AOBService(aobService), m_MemoryReaderService(memoryReaderService), m_LobbyProbeService(lobbyProbeService),
-            m_LobbyOpenStore(lobbyOpenStore), m_MatchCycleStore(matchCycleStore) {}
+            m_FilmProbeService(filmProbeService), m_LobbyOpenStore(lobbyOpenStore), m_MatchConfigStore(matchConfigStore),
+            m_MatchCycleStore(matchCycleStore) {}
         ~LobbyOpenService() = default;
 
         LobbyOpenService(const LobbyOpenService&) = delete;
@@ -73,6 +77,10 @@ export namespace Engine::Match::System
         // return: Whether a dialog of MCC is among the open screens.
         static auto IsDialogOpen(std::span<const std::string> screens) -> bool;
 
+        // Finds the two functions of the sessions, which are the ones the button of the Theater calls.
+        // return: Nothing if they are not the known ones. The other functions to go back stay null.
+        static auto FindSessionFunctions(std::uintptr_t openTheatre, std::uintptr_t moduleBase) -> std::optional<LobbyBackFunctions>;
+
         // return: The fields that explain why a request does not advance.
         static auto DescribePlace(const ProbeSnapshot& snapshot) -> std::string;
 
@@ -81,7 +89,9 @@ export namespace Engine::Match::System
         AOBService& m_AOBService;
         MemoryReaderService& m_MemoryReaderService;
         LobbyProbeService& m_LobbyProbeService;
+        FilmProbeService& m_FilmProbeService;
         LobbyOpenStore& m_LobbyOpenStore;
+        MatchConfigStore& m_MatchConfigStore;
         MatchCycleStore& m_MatchCycleStore;
 
         // Written once, before m_IsResolved is set.
@@ -92,18 +102,27 @@ export namespace Engine::Match::System
         LobbyOpenProgress m_Progress{};
         bool m_IsCalling{ false };
 
-        // return: The screen MCC is quiet in, None if one of the two calls cannot be made now.
+        // return: The screen MCC is quiet in, None if no call can be made now.
         static auto FindPlace(const LobbyOpenFacts& facts) -> LobbyOpenPlace;
 
         auto Serve() -> void;
         auto ReadFacts(LobbyOpenTarget target) const -> LobbyOpenFacts;
 
+        // return: Whether the back button of the Theater or of the lobby, the one that is open, would do something.
+        auto IsBackFree(std::int32_t state) const -> bool;
+
         // Asks MCC what the click takes for granted: that Reach is installed, or it shows a dialog, and that its maps are loaded, or it crashes.
         // return: What is missing, empty if the click can be made.
         auto FindMissing() const -> std::string;
 
-        // The two calls. Each one notes itself in the progress before it is made.
+        // Asks MCC what its back buttons do: whether a countdown runs, or it would leave a match that starts, and whether there is someone else in the squad.
+        // The lobby is not left either while a match is about to be launched from it.
+        // return: Why MCC cannot go back now, empty if it can.
+        auto FindBackProblem(LobbyOpenTarget target) const -> std::string;
+
+        // The calls. Each one notes itself in the progress before it is made.
         auto SignIn() -> void;
         auto OpenLobby(LobbyOpenTarget target) -> void;
+        auto GoBack(LobbyOpenTarget target) -> void;
     };
 }

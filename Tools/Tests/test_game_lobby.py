@@ -140,7 +140,8 @@ def test_an_interruption_leaves_no_request_behind(monkeypatch, tmp_path):
     assert not (tmp_path / "lobby.txt").exists()
 
 
-@pytest.mark.parametrize("fields, text", [({"lobbyOpen": None}, "does not know"), ({"scenario": "s1"}, "s1 is running")])
+@pytest.mark.parametrize("fields, text", [({"lobbyOpen": None}, "does not know"), ({"scenario": "s1"}, "s1 is running"),
+                                          ({"film": {"id": "a", "working": True}}, "films are being opened")])
 def test_lobby_fails_without_asking_when_it_cannot_be_served(monkeypatch, tmp_path, capsys, fields, text):
     code, artemis = Call(monkeypatch, tmp_path, lambda second, id: fields)
     assert code == 1 and artemis.written == []

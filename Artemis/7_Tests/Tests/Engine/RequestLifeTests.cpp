@@ -298,6 +298,8 @@ TEST(RequestLifeTests, TheLogTellsTheThreadsTheLateRequestsAndTheMatch)
 
     // Without a frame of Present the thread is not known, and without a late request there is nothing to say.
     watch.Update(k_GameThread, start);
+    EXPECT_EQ(beats.GetGameFrame(), 1u);
+    EXPECT_EQ(beats.GetGameThread(), k_GameThread);
     EXPECT_TRUE(sink.m_Messages.empty());
 
     beats.Beat(k_PresentThread);

@@ -9,9 +9,9 @@ keep waiting.
     python Tools/game.py deploy [--launch]       Close MCC, copy build/x64/Release/wtsapi32.dll (+pdb) and optionally launch.
     python Tools/game.py launch | kill           Start MCC (Steam, no EAC) / close it.
                                                  deploy --launch and launch go on to the lobby (next command); --no-lobby leaves MCC at its first screen.
-    python Tools/game.py lobby                   Take MCC from its first screen to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
+    python Tools/game.py lobby                   Take MCC from its first screen, its main menu or its Theater to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
                                                  Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
-    python Tools/game.py film PATH.mov|.film     Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus.
+    python Tools/game.py film PATH.mov|.film     Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus, the custom games lobby too.
                                                  Artemis copies it to the films of MCC, and first keeps in the folder ArtemisFilmBackup of LOCALAPPDATA every film of yours MCC could delete. Writes build/game/film.txt.
     python Tools/game.py films PATH.mov|.film... | LIST.txt [--speed N] [--limit S]
                                                  Record the .gmatch of each film, one after the other and without hands (BOT4): opens it as "film" does, plays it at x N (0.1 to 10, default the
@@ -257,6 +257,8 @@ def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
 
     def Look(state, id):
         request = state.get("lobbyOpen")
+        if (state.get("film") or {}).get("working"):
+            return "other", "films are being opened. Wait for them (films) or cancel them (films --cancel)."
         if state.get("lobbyReady"):
             return "ready", ""
         if request is None:

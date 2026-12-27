@@ -69,8 +69,7 @@ export namespace Engine::Match::System
             FilmOpenProgress& progress) -> FilmOpenStep;
 
         // The same for a request to leave the film. A game that is not a film is never left.
-        static auto DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
-            FilmOpenProgress& progress) -> FilmOpenStep;
+        static auto DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point now, FilmOpenProgress& progress) -> FilmOpenStep;
 
         // return: Whether the path is the one of a file with that name. Windows does not tell upper from lower case.
         static auto IsFileName(std::string_view path, std::string_view name) -> bool;
