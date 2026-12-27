@@ -45,13 +45,17 @@ export namespace Engine::Render::DrawCapture::System
     // return: Whether the change colors were copied.
     auto WriteAppearance(const Blam::Layout::Pose::Type::PoseAppearance& appearance, std::span<std::uint8_t> datum) -> bool;
 
+    // return: What the definition of an object says of it, without a radius when its sphere is not one. None when it does not read.
+    auto ReadObjectShape(const Engine::Render::DrawCapture::Type::TargetSources& sources, std::uint32_t definition) -> std::optional<Engine::Render::DrawCapture::Type::ObjectShape>;
+
     // return: The datum of an object at rest of a definition no object of the match is of, made as the one of a crate with the nodes and the regions of its model: what the
-    // preparation of an entry (0x24A588) reads, and no block it does without. None when the regions of the appearance are not the ones of the model.
+    // preparation of an entry (0x24A588) reads, and no block it does without. None when the regions of the appearance are not the ones of the model,
+    // and none for a unit (the body of a player too): the engine goes by the kind in its definition, and reads fields a crate does not have.
     // param donor, header: The datum of any object that is not a unit and its header, for the fields every object has.
-    // param sphere: The one of the definition. The first node of the datum is the identity, so MoveWithNode places it.
+    // param shape: The one of the definition. The first node of the datum is the identity, so MoveWithNode places it.
     // param appearance: The one an object of the definition had in the film. Its blocks are the ones of the datum.
     auto MakePlainDatum(std::span<const std::uint8_t> donor, const Engine::Render::DrawCapture::Type::ObjectHeader& header, std::uint32_t definition,
-        const Engine::Render::DrawCapture::Type::ModeLayout& mode, const Engine::Render::DrawCapture::Type::ObjectSphere& sphere,
+        const Engine::Render::DrawCapture::Type::ModeLayout& mode, const Engine::Render::DrawCapture::Type::ObjectShape& shape,
         const Blam::Layout::Pose::Type::PoseAppearance& appearance) -> std::optional<Engine::Render::DrawCapture::Type::SavedDatum>;
 
     // Takes away what hides an object from the copy of its datum and of its header: it may have been copied from one that was hidden.

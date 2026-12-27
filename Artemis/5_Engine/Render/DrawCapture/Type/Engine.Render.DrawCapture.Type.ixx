@@ -1062,21 +1062,23 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<std::uint8_t> Datum{};
     };
 
-    // The bounding sphere of an object of a definition, in the space of its first node.
-    struct ObjectSphere
+    // What the tag of a definition says of any object of it: its kind, and its bounding sphere in the space of its first node.
+    struct ObjectShape
     {
+        std::uint16_t Kind{ 0 };
         Vec3 Center{};
         float Radius{ 0.0f };
     };
 
-    // Where the sphere is in the tag of any definition of an object: its radius (float) and its center (3 floats).
+    // Where they are in the tag: the kind (u16), the radius (float) and the center (3 floats).
+    inline constexpr std::size_t k_DefinitionKindOffset{ 0x00 };
     inline constexpr std::size_t k_DefinitionRadiusOffset{ 0x0C };
     inline constexpr std::size_t k_DefinitionCenterOffset{ 0x10 };
 
     // BOT7 8: the datum made for a loose object of a film the match has none of (MakePlainDatum). It is the one of a crate, the simplest object the engine draws: its kind
     // in the header and in the datum, the flags of the ones of the maps at rest, and a sphere of at least this radius.
     inline constexpr std::uint8_t k_CrateKind{ 10 };
-    inline constexpr std::uint32_t k_PlainFlags{ 0x180 };
+    inline constexpr std::uint32_t k_PlainFlags{ 1u << 7 | 1u << 8 };
     inline constexpr float k_MinPlainRadius{ 0.1f };
 
     // The bit of the flags of the header of an object with which the engine draws neither it nor what hangs from it (0x4718DC), as it does with the k_HiddenBit of its datum.

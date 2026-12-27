@@ -4,6 +4,7 @@ import :InjectionService;
 
 import Common.Engine.Type;
 import Common.Hash.System;
+import Common.Math.System;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
@@ -18,7 +19,7 @@ namespace
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::ObjectHeader;
-    using Engine::Render::DrawCapture::Type::ObjectSphere;
+    using Engine::Render::DrawCapture::Type::ObjectShape;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
@@ -28,7 +29,12 @@ namespace
     using Common::Hash::System::Crc32;
     using Common::Hash::System::Fnv1a64;
     using Engine::Render::DrawCapture::Type::k_AppearanceKeyBit;
+    using Engine::Render::DrawCapture::Type::TargetSources;
     using Engine::Render::DrawCapture::Type::k_CrateKind;
+    using Engine::Render::DrawCapture::Type::k_DefinitionCenterOffset;
+    using Engine::Render::DrawCapture::Type::k_DefinitionKindOffset;
+    using Engine::Render::DrawCapture::Type::k_DefinitionRadiusOffset;
+    using Engine::Render::DrawCapture::Type::k_UnitKindMask;
     using Engine::Render::DrawCapture::Type::k_HeaderHiddenBit;
     using Engine::Render::DrawCapture::Type::k_LookExtension;
     using Engine::Render::DrawCapture::Type::k_LookMagic;
@@ -74,7 +80,7 @@ namespace
 
     // The blocks of a datum: a size and an offset (u16 each) one after another, with this offset when there is none. Each starts at a multiple of 8 bytes.
     constexpr std::size_t k_BlockEntryBytes{ 2 * sizeof(std::uint16_t) };
-    constexpr std::uint16_t k_NoBlock{ 0xFFFF };
+    constexpr std::uint16_t k_NoBlock{ (std::numeric_limits<std::uint16_t>::max)() };
     constexpr std::size_t k_BlockAlignment{ 8 };
     // The offsets of the blocks are signed.
     constexpr std::size_t k_MaxPlainBytes{ 0x7FFF };
@@ -235,9 +241,24 @@ namespace Engine::Render::DrawCapture::System
         return write(appearance.Colors, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset);
     }
 
-    auto MakePlainDatum(std::span<const std::uint8_t> donor, const ObjectHeader& header, std::uint32_t definition, const ModeLayout& mode, const ObjectSphere& sphere,
+    auto ReadObjectShape(const TargetSources& sources, std::uint32_t definition) -> std::optional<ObjectShape>
+    {
+        const std::uintptr_t address{ sources.ResolveTag && sources.Read ? sources.ResolveTag(definition) : 0 };
+        ObjectShape shape{};
+        if (address == 0 || !sources.Read(address + k_DefinitionKindOffset, &shape.Kind, sizeof(shape.Kind)) ||
+            !sources.Read(address + k_DefinitionRadiusOffset, &shape.Radius, sizeof(shape.Radius)) ||
+            !sources.Read(address + k_DefinitionCenterOffset, &shape.Center, sizeof(shape.Center))) return std::nullopt;
+
+        if (!std::isfinite(shape.Radius) || !Common::Math::System::IsFinite(shape.Center)) return ObjectShape{ .Kind = shape.Kind };
+        return shape;
+    }
+
+    auto MakePlainDatum(std::span<const std::uint8_t> donor, const ObjectHeader& header, std::uint32_t definition, const ModeLayout& mode, const ObjectShape& shape,
         const PoseAppearance& appearance) -> std::optional<SavedDatum>
     {
+        const bool isUnit{ shape.Kind < 32 && (k_UnitKindMask >> shape.Kind & 1u) != 0 };
+        if (isUnit) return std::nullopt;
+
         // note: The engine looks each region of the datum up in the model without a check.
         const std::size_t regionBytes{ mode.RegionCount * k_RegionEntryBytes };
         const bool hasTail{ appearance.Regions.size() == regionBytes + k_RegionTailBytes };
@@ -270,8 +291,8 @@ namespace Engine::Render::DrawCapture::System
 
         write(ObjeOffset::k_TagHandle, definition);
         write(k_ObjectFlagsOffset, k_PlainFlags | (hasTail ? 1u << k_RegionTailBit : 0u));
-        write(ObjeOffset::k_BoundingCenter, sphere.Center);
-        write(ObjeOffset::k_BoundingRadius, (std::max)(sphere.Radius, k_MinPlainRadius));
+        write(ObjeOffset::k_BoundingCenter, shape.Center);
+        write(ObjeOffset::k_BoundingRadius, (std::max)(shape.Radius, k_MinPlainRadius));
         write(ObjeOffset::k_ObjectType, k_CrateKind);
         for (const std::size_t offset : { ObjeOffset::k_HavokComponentHandle, ObjeOffset::k_OwnerPlayerHandle, ObjeOffset::k_OwnerBipedHandle, ObjeOffset::k_Unknown104,
             ObjeOffset::k_Unknown19c, ObjeOffset::k_Unknown1a0 }) write(offset, k_NoHandle);

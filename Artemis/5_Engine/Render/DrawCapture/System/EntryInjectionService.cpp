@@ -118,14 +118,12 @@ namespace
     using Engine::Render::DrawCapture::Type::k_MaxFakeObjects;
     using Engine::Render::DrawCapture::Type::k_NoTableIndex;
     using Engine::Render::DrawCapture::Type::k_CrateKind;
-    using Engine::Render::DrawCapture::Type::k_DefinitionCenterOffset;
-    using Engine::Render::DrawCapture::Type::k_DefinitionRadiusOffset;
     using Engine::Render::DrawCapture::Type::k_UnitKindMask;
     using Engine::Render::DrawCapture::Type::k_TeamColors;
     using Engine::Render::DrawCapture::Type::TeamColor;
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::ObjectHeader;
-    using Engine::Render::DrawCapture::Type::ObjectSphere;
+    using Engine::Render::DrawCapture::Type::ObjectShape;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::k_LookExtension;
     using Engine::Render::DrawCapture::Type::k_LookFolder;
@@ -306,18 +304,6 @@ namespace
         if (modelAddress == 0 || !sources.Read(modelAddress + k_ModelRenderModelOffset + k_TagReferenceTagOffset, &renderModel, sizeof(renderModel))) return 0;
 
         return renderModel;
-    }
-
-    // return: The bounding sphere the definition of an object says, at its first node and with no radius when it does not read.
-    auto ReadSphere(const TargetSources& sources, std::uint32_t definition) -> ObjectSphere
-    {
-        const std::uintptr_t address{ sources.ResolveTag && sources.Read ? sources.ResolveTag(definition) : 0 };
-        ObjectSphere sphere{};
-        if (address == 0 || !sources.Read(address + k_DefinitionRadiusOffset, &sphere.Radius, sizeof(sphere.Radius)) ||
-            !sources.Read(address + k_DefinitionCenterOffset, &sphere.Center, sizeof(sphere.Center)) || !std::isfinite(sphere.Radius) ||
-            !Common::Math::System::IsFinite(sphere.Center)) return ObjectSphere{};
-
-        return sphere;
     }
 
     // Keeps where the engine faulted: the code of the exception, the address of the instruction and, for an access violation, the address it read or wrote.
@@ -1648,12 +1634,13 @@ namespace Engine::Render::DrawCapture::System
 
         const ModeLayout& mode{ model->second.Mode };
         const PoseAppearance& appearance{ object.Appearance->Value };
-        const auto made{ m_PlainDatums.emplace(object.DefinitionTag, MakePlainDatum(*donor.Datum, *donor.Header, object.DefinitionTag, mode,
-            ReadSphere(m_Sources, object.DefinitionTag), appearance)).first };
+        const std::optional<ObjectShape> shape{ ReadObjectShape(m_Sources, object.DefinitionTag) };
+        const auto made{ m_PlainDatums.emplace(object.DefinitionTag,
+            shape ? MakePlainDatum(*donor.Datum, *donor.Header, object.DefinitionTag, mode, *shape, appearance) : std::nullopt).first };
         if (made->second) m_Log.Message("[EntryInjectionService] INFO: No object of definition {:08X} (mode {:08X}, {} nodes) was found, a plain datum of {} bytes is made for it.",
             object.DefinitionTag, model->second.ModeTag, mode.NodeCount, made->second->Datum.size());
-        else m_Log.Message("[EntryInjectionService] WARNING: No object of definition {:08X} was found and no plain datum can be made: its model has {} regions and the film gives {} bytes.",
-            object.DefinitionTag, mode.RegionCount, appearance.Regions.size());
+        else m_Log.Message("[EntryInjectionService] WARNING: No object of definition {:08X} was found and no plain datum can be made: it is of kind {}, its model has {} regions and the film gives {} bytes.",
+            object.DefinitionTag, shape ? static_cast<int>(shape->Kind) : -1, mode.RegionCount, appearance.Regions.size());
         return sourceOf(made->second);
     }
 

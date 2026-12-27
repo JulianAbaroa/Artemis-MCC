@@ -148,7 +148,7 @@ TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherB
     using Engine::Render::DrawCapture::System::MakePlainDatum;
     using Engine::Render::DrawCapture::System::NodeOffsetOf;
     using Engine::Render::DrawCapture::Type::ObjectHeader;
-    using Engine::Render::DrawCapture::Type::ObjectSphere;
+    using Engine::Render::DrawCapture::Type::ObjectShape;
 
     TheaterModel model{ MakeModel() };
     model.Mode.Tag = model.ModeTag;
@@ -162,7 +162,7 @@ TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherB
     header.Bytes[4] = 2;
 
     const PoseAppearance appearance{ .Colors = std::vector<std::uint8_t>(24, 0x22), .Regions = std::vector<std::uint8_t>(12, 0x33) };
-    const ObjectSphere sphere{ .Center = { 0.5f, 0.0f, 1.0f }, .Radius = 0.75f };
+    const ObjectShape sphere{ .Kind = 5, .Center = { 0.5f, 0.0f, 1.0f }, .Radius = 0.75f };
     const std::optional<SavedDatum> made{ MakePlainDatum(donor, header, 0xE4560789, model.Mode, sphere, appearance) };
     ASSERT_TRUE(made);
     EXPECT_TRUE(IsDatumOfModel(*made, model));
@@ -177,7 +177,8 @@ TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherB
     EXPECT_EQ(read(0x04, std::uint32_t{}), 0x180u);
     EXPECT_EQ(read(0x20, std::array<float, 3>{}), (std::array<float, 3>{ 0.5f, 0.0f, 1.0f }));
     EXPECT_EQ(read(0x2C, 0.0f), 0.75f);
-    EXPECT_EQ(read(0x104, std::uint32_t{}), 0xFFFFFFFFu);
+    // No handle of the donor is left.
+    for (const std::size_t offset : { 0xCC, 0xF0, 0xF4, 0x104, 0x19C, 0x1A0 }) EXPECT_EQ(read(offset, std::uint32_t{}), 0xFFFFFFFFu) << offset;
 
     // Of the eleven blocks only the nodes, the regions and the colors are there, whole and apart.
     std::size_t end{ 0x1B0 };
@@ -207,12 +208,18 @@ TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherB
     // Regions with the special block at their end say so in the flags.
     PoseAppearance special{ appearance };
     special.Regions.resize(12 + 32);
-    const std::optional<SavedDatum> tailed{ MakePlainDatum(donor, header, 0xE4560789, model.Mode, ObjectSphere{}, special) };
+    const std::optional<SavedDatum> tailed{ MakePlainDatum(donor, header, 0xE4560789, model.Mode, ObjectShape{ .Kind = 5 }, special) };
     ASSERT_TRUE(tailed);
     EXPECT_EQ(tailed->Datum[0x05], 0x05);
     float radius{ 0.0f };
     std::memcpy(&radius, tailed->Datum.data() + 0x2C, sizeof(radius));
     EXPECT_GT(radius, 0.0f);
+
+    // The engine reads a unit by the kind of its definition, past the end of a datum like this: a body, a vehicle and the like have none.
+    for (const std::uint16_t kind : { std::uint16_t{ 0 }, std::uint16_t{ 1 }, std::uint16_t{ 12 } })
+    {
+        EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, ObjectShape{ .Kind = kind, .Radius = 1.0f }, appearance)) << kind;
+    }
 
     // Regions of another model, none, a model that did not read or a donor that is cut give nothing.
     PoseAppearance other{ appearance };
@@ -225,6 +232,35 @@ TEST(GhostLookTests, APlainDatumHasTheNodesAndTheAppearanceOfItsModelAndNoOtherB
     model.Mode.RegionCount = 2;
     model.Mode.Status = ModeStatus::BadMode;
     EXPECT_FALSE(MakePlainDatum(donor, header, 1, model.Mode, sphere, appearance));
+}
+
+TEST(GhostLookTests, TheShapeOfADefinitionIsReadFromItsTag)
+{
+    using Engine::Render::DrawCapture::System::ReadObjectShape;
+
+    std::array<std::uint8_t, 0x40> tag{};
+    const auto put{ [&tag](std::size_t offset, const auto value) { std::memcpy(tag.data() + offset, &value, sizeof(value)); } };
+    put(0x00, std::uint16_t{ 5 });
+    put(0x0C, 0.25f);
+    put(0x10, std::array<float, 3>{ 1.0f, 2.0f, 3.0f });
+    Engine::Render::DrawCapture::Type::TargetSources sources{};
+    EXPECT_FALSE(ReadObjectShape(sources, 7));
+    sources.ResolveTag = [&tag](std::uint32_t handle) -> std::uintptr_t { return handle == 7 ? reinterpret_cast<std::uintptr_t>(tag.data()) : 0; };
+    sources.Read = [](std::uintptr_t address, void* destination, std::size_t bytes) -> bool {
+        std::memcpy(destination, reinterpret_cast<const void*>(address), bytes);
+        return true; };
+
+    const auto shape{ ReadObjectShape(sources, 7) };
+    ASSERT_TRUE(shape);
+    EXPECT_EQ(shape->Kind, 5);
+    EXPECT_EQ(shape->Radius, 0.25f);
+    EXPECT_EQ(shape->Center.Z, 3.0f);
+    EXPECT_FALSE(ReadObjectShape(sources, 8));
+
+    // A sphere that is not one is left out, and the kind stays.
+    put(0x0C, std::numeric_limits<float>::infinity());
+    EXPECT_EQ(ReadObjectShape(sources, 7)->Kind, 5);
+    EXPECT_EQ(ReadObjectShape(sources, 7)->Radius, 0.0f);
 }
 
 TEST(GhostLookTests, ADatumCopiedFromAHiddenObjectIsShown)
