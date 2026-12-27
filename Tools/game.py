@@ -11,6 +11,7 @@ keep waiting.
                                                  deploy --launch and launch go on to the lobby (next command); --no-lobby leaves MCC at its first screen.
     python Tools/game.py lobby                   Take MCC from its first screen, its main menu or its Theater to the Reach custom games lobby, without hands (RE.LOBBY), and wait for it.
                                                  Artemis only does it for this request (build/game/lobby.txt): MCC opened by hand is never navigated.
+    python Tools/game.py theater | menu          The same for the Theater of Reach and for the main menu of MCC, also from the custom games lobby. Never out of a game.
     python Tools/game.py film PATH.mov|.film     Open a film of the theater of Reach by its path, from any folder, and wait until it plays (BOT4). MCC must be in its menus, the custom games lobby too.
                                                  Artemis copies it to the films of MCC, and first keeps in the folder ArtemisFilmBackup of LOCALAPPDATA every film of yours MCC could delete. Writes build/game/film.txt.
     python Tools/game.py films PATH.mov|.film... | LIST.txt [--speed N] [--limit S]
@@ -182,8 +183,8 @@ def Wait(what, timeout):
     return 2
 
 
-def Ask(command, text, look, timeout, is_launched, sleep, now):
-    """Asks Artemis to open something of MCC by writing <command>.txt ("<request id>" and then `text`) and follows it up to `timeout` s. The state.json of a
+def Ask(command, text, look, timeout, is_launched, sleep, now, file=None):
+    """Asks Artemis to open something of MCC by writing <file or command>.txt ("<request id>" and then `text`) and follows it up to `timeout` s. The state.json of a
     process that ended still looks alive for a few seconds, so nothing is read from it until its heartbeat moves. The request is written ONCE: if Artemis
     stops showing it, MCC was restarted, maybe by hand, and that one must not be navigated. For the same reason it is only for the MCC that runs now (its pid
     in watcher.json), or the one that was just launched (is_launched). A wait that ends early (timeout, Ctrl+C, LiveChat) does not cancel a request Artemis
@@ -192,7 +193,7 @@ def Ask(command, text, look, timeout, is_launched, sleep, now):
     that must end first, "unknown" a build that cannot do it, None nothing about this request.
     return: 0 it is open, 1 FAIL (with the reason), 2 still working on it, 3 the watcher stopped."""
     id = time.strftime("%Y%m%d-%H%M%S-", time.gmtime()) + uuid.uuid4().hex[:4]
-    target = os.path.join(GAME, command + ".txt")
+    target = os.path.join(GAME, (file or command) + ".txt")
     first, first_watcher = (Bench() or {}).get("heartbeat"), (Watcher() or {}).get("heartbeat")
     start, last, seen, pid = now(), "Artemis is not loaded yet", None, None
     watched = start
@@ -246,31 +247,36 @@ def Ask(command, text, look, timeout, is_launched, sleep, now):
             os.remove(target)
         except OSError:
             pass
-    print(f"{command}: still working after {timeout:g} s ({last}). Run: python Tools/game.py {command if command == 'lobby' else 'status'}")
+    print(f"{command}: still working after {timeout:g} s ({last}). Run: python Tools/game.py {'status' if command == 'film' else command}")
     return 2
 
 
-def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time):
-    """Asks Artemis to open the custom games lobby of Reach and waits for lobbyReady (Ask). A request already being served is followed instead of making
-    another."""
+def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time, target="lobby"):
+    """Asks Artemis to open the custom games lobby of Reach and waits for lobbyReady (Ask), or the Theater ("theater") or the main menu ("menu"), and waits until
+    it says so. A request for the same already being served is followed instead of making another."""
     followed = set()
 
     def Look(state, id):
         request = state.get("lobbyOpen")
         if (state.get("film") or {}).get("working"):
             return "other", "films are being opened. Wait for them (films) or cancel them (films --cancel)."
-        if state.get("lobbyReady"):
+        if target == "lobby" and state.get("lobbyReady"):
             return "ready", ""
-        if request is None:
+        # A build without targets would open the lobby for any request.
+        if request is None or (target != "lobby" and "target" not in request):
             return "unknown", ""
         if request.get("state") == "Working":
+            if request.get("target", "lobby") != target:
+                return "other", f"a request for the {request['target']} is being served. Wait for it."
             followed.add(request.get("id"))
             return "working", request.get("message")
         if request.get("id") == id or request.get("id") in followed:
-            return "failed", f"{request.get('message')} MCC stays as it is: open the lobby by hand, or run this again."
+            if target != "lobby" and request.get("state") == "Ready":
+                return "ready", ""
+            return "failed", f"{request.get('message')} MCC stays as it is: open the {target} by hand, or run this again."
         return None, ""
 
-    return Ask("lobby", "", Look, timeout, is_launched, sleep, now)
+    return Ask(target, "" if target == "lobby" else target + "\n", Look, timeout, is_launched, sleep, now, "lobby")
 
 
 def FilmPath(path):
@@ -991,7 +997,7 @@ def Py(script, rest, wait, timeout, n):
 
 def Main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "wait", "run", "film", "films", "film_speed", "report", "skip", "cancel", "log", "crashes", "export", "py"])
+    parser.add_argument("command", choices=["status", "info", "deploy", "launch", "kill", "lobby", "theater", "menu", "wait", "run", "film", "films", "film_speed", "report", "skip", "cancel", "log", "crashes", "export", "py"])
     parser.add_argument("arg", nargs="?")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--no-wait", action="store_true")
@@ -1022,6 +1028,9 @@ def Main():
     if args.command == "lobby":
         NeedWatcher()
         return Lobby(args.timeout)
+    if args.command in ("theater", "menu"):
+        NeedWatcher()
+        return Lobby(args.timeout, target=args.command)
     if args.command == "wait":
         return Wait(args.arg or "loaded", args.timeout)
     if args.command == "run":

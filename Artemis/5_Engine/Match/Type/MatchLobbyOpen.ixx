@@ -185,12 +185,13 @@ export namespace Engine::Match::Type::LobbyOpen
     inline constexpr std::string_view k_MainMenuScreen{ "screen:MainMenuBeta" };
     inline constexpr std::string_view k_DialogScreenSuffix{ ":DialogBox" };
 
-    // What a tool asks for: the custom games lobby of Reach, its Theater, or, in the FilmOpenStore, a film of the Theater already playing or MCC back in its
-    // menus after one.
+    // What a tool asks for: the custom games lobby of Reach, its Theater, the main menu, or, in the FilmOpenStore, a film of the Theater already playing or
+    // MCC back in its menus after one.
     enum class LobbyOpenTarget : std::uint8_t
     {
         CustomGames,
         Theatre,
+        MainMenu,
         Film,
         LeaveFilm
     };
@@ -231,6 +232,7 @@ export namespace Engine::Match::Type::LobbyOpen
     struct LobbyOpenStatus
     {
         std::string Id{};
+        LobbyOpenTarget Target{ LobbyOpenTarget::CustomGames };
         LobbyOpenState State{ LobbyOpenState::Idle };
         std::string Message{};
         LobbyOpenProblem Problem{ LobbyOpenProblem::None };
@@ -244,7 +246,7 @@ export namespace Engine::Match::Type::LobbyOpen
 
         LobbyOpenTarget Target{ LobbyOpenTarget::CustomGames };
 
-        // What was asked for is open: the lobby as the bench reports it (lobbyReady), or the Theater.
+        // What was asked for is open: the lobby as the bench reports it (lobbyReady), the Theater, or the main menu.
         bool IsLobbyReady{ false };
 
         // "Press start" asks whether to activate another user.
@@ -259,6 +261,9 @@ export namespace Engine::Match::Type::LobbyOpen
 
         // Of the loader of games, 0 without a game.
         std::int32_t LoaderPhase{ 0 };
+
+        // Of the game that is loaded. MCC clears it before the phase when the game closes.
+        std::int32_t GameMode{ 0 };
     };
 
     // Screen from which one of the calls can be made.
@@ -267,9 +272,9 @@ export namespace Engine::Match::Type::LobbyOpen
         None,
         PressStart,
         MainMenu,
-        // The Theater, when the lobby is what was asked for.
+        // The Theater, when it is not what was asked for.
         Theatre,
-        // The custom games lobby, when the Theater is.
+        // The custom games lobby, the same.
         CustomGames
     };
 

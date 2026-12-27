@@ -41,15 +41,15 @@ class Artemis:
         if self.takes and path.exists():
             self.id = path.read_bytes().decode()
             self.written.append(self.id)
-            assert self.id.endswith("\n") and len(self.id.split()) == 1
-            self.id = self.id.strip()
+            assert self.id.endswith("\n") and self.id.split()[1:] in ([], ["theater"], ["menu"])
+            self.id = self.id.split()[0]
             path.unlink()
 
     def Now(self):
         return float(self.clock)
 
 
-def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_launched=False, **kw):
+def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_launched=False, target="lobby", **kw):
     """pid gives the pid of MCC in watcher.json at each second, None when it does not run, "stopped" when the watcher does not."""
     artemis = Artemis(tmp_path, play, **kw)
     monkeypatch.setattr(game, "GAME", str(tmp_path))
@@ -57,7 +57,7 @@ def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_lau
     monkeypatch.setattr(game, "Watcher", lambda: None if pid(artemis.clock) == "stopped" else
                         {"heartbeat": f"w{artemis.clock}", "mccRunning": pid(artemis.clock) is not None, "pid": pid(artemis.clock)})
     monkeypatch.setattr(game.livechat, "Interrupt", lambda text: None)
-    code = game.Lobby(timeout, is_launched, sleep=artemis.Sleep, now=artemis.Now)
+    code = game.Lobby(timeout, is_launched, sleep=artemis.Sleep, now=artemis.Now, target=target)
     assert not (tmp_path / "lobby.txt").exists() and not (tmp_path / "lobby.txt.tmp").exists()
     return code, artemis
 
@@ -73,6 +73,25 @@ def test_lobby_asks_once_and_waits_until_it_is_ready(monkeypatch, tmp_path):
         return dict(Request(id, "Working") if id else {}, lobbyReady=second > 30)
     code, artemis = Call(monkeypatch, tmp_path, Play)
     assert code == 0 and len(artemis.written) == 1
+
+
+@pytest.mark.parametrize("target", ["theater", "menu"])
+def test_the_theater_and_the_menu_wait_for_their_own_request(monkeypatch, tmp_path, target):
+    def Play(second, id):
+        # The lobby is open: it is not what was asked for.
+        shown = {"id": id or "old", "target": target, "state": "Ready" if not id or second > 20 else "Working", "message": "step"}
+        return {"lobbyReady": True, "lobbyOpen": shown}
+    code, artemis = Call(monkeypatch, tmp_path, Play, target=target)
+    assert code == 0 and artemis.clock > 20
+    assert [text.split("\n")[1] for text in artemis.written] == [target]
+
+
+def test_the_theater_is_not_asked_of_a_build_without_targets_nor_during_another_request(monkeypatch, tmp_path, capsys):
+    code, artemis = Call(monkeypatch, tmp_path, lambda second, id: {}, target="theater")
+    assert code == 1 and artemis.written == [] and "does not know" in capsys.readouterr().out
+    busy = {"lobbyOpen": {"id": "a", "target": "menu", "state": "Working", "message": "step"}}
+    code, artemis = Call(monkeypatch, tmp_path, lambda second, id: busy, target="theater")
+    assert code == 1 and artemis.written == [] and "the menu is being served" in capsys.readouterr().out
 
 
 def test_lobby_prints_the_reason_of_a_failure(monkeypatch, tmp_path, capsys):

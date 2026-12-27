@@ -24,7 +24,7 @@ export namespace Engine::Match::State
         LobbyOpenStore(const LobbyOpenStore&) = delete;
         auto operator=(const LobbyOpenStore&) -> LobbyOpenStore& = delete;
 
-        // Asks for the lobby, the Theater or a film. It fails at once if it cannot be opened in this process.
+        // Asks for the lobby, the Theater, the main menu or a film. It fails at once if it cannot be opened in this process.
         // param id: Name the tool gives to the request, to find it in the status.
         // param film: Name of the file in the Movie folder, only for a film.
         // return: False if another request is being served. It goes on.

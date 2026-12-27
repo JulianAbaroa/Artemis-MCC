@@ -20,7 +20,7 @@ namespace Engine::Match::State
         const bool isAvailable{ m_UnavailableReason.empty() };
         m_Request = LobbyOpenRequest{ .Number = m_Request.Number + 1, .Time = steady_clock::now(), .Id = id, .Target = target,
             .Film = std::move(film) };
-        m_Status = LobbyOpenStatus{ .Id = std::move(id), .State = isAvailable ? LobbyOpenState::Working : LobbyOpenState::Failed,
+        m_Status = LobbyOpenStatus{ .Id = std::move(id), .Target = target, .State = isAvailable ? LobbyOpenState::Working : LobbyOpenState::Failed,
             .Message = isAvailable ? "Waiting for MCC to load." : m_UnavailableReason };
         m_IsWorking.store(isAvailable);
         return true;

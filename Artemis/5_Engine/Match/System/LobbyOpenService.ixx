@@ -81,6 +81,10 @@ export namespace Engine::Match::System
         // return: Nothing if they are not the known ones. The other functions to go back stay null.
         static auto FindSessionFunctions(std::uintptr_t openTheatre, std::uintptr_t moduleBase) -> std::optional<LobbyBackFunctions>;
 
+        // Reads the lines of a request of a tool: its id, and what to open: "lobby", which is also the one of a request without a second line, "theater" or "menu".
+        // return: Nothing if they are not that.
+        static auto ParseTarget(std::span<const std::string> lines) -> std::optional<LobbyOpenTarget>;
+
         // return: The fields that explain why a request does not advance.
         static auto DescribePlace(const ProbeSnapshot& snapshot) -> std::string;
 
@@ -118,11 +122,11 @@ export namespace Engine::Match::System
         // Asks MCC what its back buttons do: whether a countdown runs, or it would leave a match that starts, and whether there is someone else in the squad.
         // The lobby is not left either while a match is about to be launched from it.
         // return: Why MCC cannot go back now, empty if it can.
-        auto FindBackProblem(LobbyOpenTarget target) const -> std::string;
+        auto FindBackProblem() const -> std::string;
 
         // The calls. Each one notes itself in the progress before it is made.
         auto SignIn() -> void;
         auto OpenLobby(LobbyOpenTarget target) -> void;
-        auto GoBack(LobbyOpenTarget target) -> void;
+        auto GoBack() -> void;
     };
 }

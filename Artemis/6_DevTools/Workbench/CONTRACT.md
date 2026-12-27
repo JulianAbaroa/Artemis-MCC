@@ -30,10 +30,10 @@ Group `6_DevTools` - static library inside the game process - the launcher, insp
   load is not touched); between matches it starts no more. `EndMatch` (and `Step` when Idle) then marks the matches not played with `end: "cancelled"`,
   `result: "ok"` and no checks, writes the final report with `"cancelled": true` and clears the run as after the last match. `cancelled` is a clean end like
   `skipped`. A scenario that starts deletes a `cancel.txt` left over. `game.py cancel` waits up to 60 s for `state.json` to show another scenario or none.
-  Lobby request (RE.LOBBY, `Tools/game.py lobby`, `launch` and `deploy --launch`): the file `lobby.txt` of the exchange folder with one line `<request id>`.
+  Lobby request (RE.LOBBY, `Tools/game.py lobby`, `launch` and `deploy --launch`): the file `lobby.txt` of the exchange folder with one line `<request id>` and, if it is not for the lobby, a second one `theater` or `menu` (BOT5, `game.py theater` and `menu`; `LobbyOpenService::ParseTarget`).
   `TakeOpenRequests` looks for it at most every 0.5 s, always deletes it and hands it to the `LobbyOpenStore` of `Engine.Match`; with a scenario running, or if it
   is not one word, it is dropped with a WARNING. `Initialize` deletes one left over, and one older than the start of the bench is dropped, so MCC opened by hand is never navigated. `state.json` shows the last
-  request as `lobbyOpen` (`id`, `state` Idle, Working, Ready or Failed, and `message`).
+  request as `lobbyOpen` (`id`, `target` lobby, theater or menu, `state` Idle, Working, Ready or Failed, and `message`).
   Film request (BOT4, `Tools/game.py film` and `films`): `film.txt`, with the same rules, for the `FilmQueueStore` of `Engine.Match`. Its lines are the id, `open` or `queue <speed> <limit in seconds>`, and a path per film in UTF-8
   (`FilmQueueService::ParseRequest`). While it is served the scenarios wait in the inbox and any other request is dropped, but `film_cancel.txt` (`films --cancel`), which ends it. `state.json` shows the last one as `film` (`id`, `working`,
   `state` and `message` of the current film, `current`, and `jobs` with `film`, `state`, `message` and `match` of each one). `Draw` has the same list by hand (`DrawFilmQueue`), at the film speed of the strip, also without the bench.

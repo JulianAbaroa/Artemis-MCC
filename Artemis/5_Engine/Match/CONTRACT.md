@@ -42,7 +42,8 @@ is open (`MatchCycleStore::IsLobbyOpen`) or as Failed with the reason (150 s in 
 `Resolve` checks the build (timestamp, start of the functions, prologues) before the probe hooks go in: with another one, ERROR and every request fails.
 
 The same service opens the Theater (0x32c42c) instead of the lobby when the request says so (`LobbyOpenTarget::Theatre`): the same way to the main menu and the same checks before the button.
-From one to the other it goes back to the main menu first (BOT5), once per request and with 20 s to get there: it writes the lobby mode 0 (0x34ee9c), as the back buttons do, in the session of this PC (0x34cef8 with 0) from the Theater and
+`LobbyOpenTarget::MainMenu` (BOT5) takes it to the main menu and presses nothing there.
+From the lobby to the Theater, from the Theater to the lobby and from any of the two to the main menu it goes back first (BOT5), once per request and with 20 s to get there: it writes the lobby mode 0 (0x34ee9c), as the back buttons do, in the session of this PC (0x34cef8 with 0) from the Theater and
 in the one of the squad (1) from the lobby. Only the screen that is not the one asked for, quiet for 1 s, with no dialog, no game in the loader, the squad as host, the lobby mode of that screen (6 or 12, so Forge is never left) and
 its button free: in the Theater the list ready and the byte +0x241 clear, in the lobby the state 2 (+0x1700), its content loaded (+0x17b7), not blocked (+0x17b8), in any step of its setup. The report of the last match may be open over the lobby: MCC closes it with it. Right before the write it asks MCC
 whether the countdown of the squad runs (0x34d1e4) and how many players it has (0x3a0fcc): with one of the two it waits, because MCC would ask whether to take the others along, and also while a launch is pending in the lobby. A request made with a game running fails at once. Without one of these functions the screens are left by hand.
