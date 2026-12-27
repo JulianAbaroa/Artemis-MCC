@@ -28,7 +28,8 @@ export namespace Blam::Runtime::Theater::System
 
     // Shares one decoded block out to the runs that use it: for each run the samples of the block that are of its match and ticks (the episode
     // with one sample of margin at each end), and of them its objects (the biped of the player, the chain of its children, the object it is attached to
-    // whoever owns it, and the flags attached to one of them). A run of a film has the objects of its RunScope instead.
+    // whoever owns it, and the flags attached to one of them). A run of a film has the objects of its RunScope instead, the ones
+    // of FilmWorld that are in more frames of the block first. An object the game did not draw in a sample (hidden, or hanging from one that was) is not in it.
     // param block: The block as ReadPoses gave it, never null. Nothing of it is copied: every share keeps it alive.
     // param where: Which block of which file it is, written to every share.
     // param runs: The runs that use the block, in the order of the shares returned. Each run keeps its own objects whoever else shares the frame.

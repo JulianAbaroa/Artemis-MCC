@@ -272,6 +272,39 @@ namespace
         }
     }
 
+    // return: Whether the game did not draw the object: it was hidden, or an object it hangs from was (the weapon a soldier put away to drive).
+    auto IsHidden(std::span<const PoseBlockObject> objects, const PoseBlockObject& object) -> bool
+    {
+        const PoseBlockObject* link{ &object };
+        // note: A chain as long as the frame has a loop in it.
+        for (std::size_t step{ 0 }; step < objects.size(); ++step)
+        {
+            if (link->IsHidden) return true;
+            if (link->ParentHandle == k_NoHandle) return false;
+
+            const auto parent{ std::ranges::find(objects, link->ParentHandle, &PoseBlockObject::Handle) };
+            if (parent == objects.end()) return false;
+            link = &*parent;
+        }
+
+        return false;
+    }
+
+    // Puts the objects of each frame of a block in the order of how many of its frames have them, the most first. The engine keeps things of a ghost by its place in the
+    // list, its light above all, so a grenade that is there for a moment goes last and moves no other.
+    auto OrderByPresence(std::span<const PoseBlockObject*> objects, std::span<const std::pair<std::uint32_t, std::size_t>> frames) -> void
+    {
+        std::unordered_map<std::uint32_t, std::size_t> presence{};
+        for (const PoseBlockObject* object : objects) ++presence[object->Handle];
+
+        std::size_t offset{ 0 };
+        for (const std::size_t count : frames | std::views::values)
+        {
+            std::ranges::stable_sort(objects.subspan(offset, count), std::ranges::greater{}, [&presence](const PoseBlockObject* object) { return presence.at(object->Handle); });
+            offset += count;
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------------------------------------------------
     // Play
 
@@ -608,8 +641,15 @@ namespace Blam::Runtime::Theater::System
                 case RunScope::Agent:
                 default: RunObjects(frame.Objects, run.Entry.Player, handles, parents, objects); break;
                 }
+
+                if (std::ranges::any_of(frame.Objects, &PoseBlockObject::IsHidden))
+                {
+                    const auto first{ objects.begin() + static_cast<std::ptrdiff_t>(before) };
+                    objects.erase(std::remove_if(first, objects.end(), [&frame](const PoseBlockObject* object) { return IsHidden(frame.Objects, *object); }), objects.end());
+                }
                 frames.emplace_back(frame.GameTick, objects.size() - before);
             }
+            if (run.Scope == RunScope::FilmWorld) OrderByPresence(objects, frames);
 
             // The samples point into the list of the part, so it is whole before the first one is made.
             const std::shared_ptr<RunPart> part{ std::make_shared<RunPart>() };

@@ -46,6 +46,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunRecording;
     using Blam::Runtime::Theater::Type::Run::RunSample;
     using Blam::Runtime::Theater::Type::Run::RunSelection;
+    using Blam::Runtime::Theater::Type::Run::RunScope;
     using Blam::Runtime::Theater::Type::Run::RunShare;
     using Tests::Support::Bench::Micros;
     using Tests::Support::Pose::AngleBetween;
@@ -487,6 +488,84 @@ TEST(TheaterRunTests, TheObjectsOfTheAgentAreReadWithTheFlagItCarriesAndItsVehic
     std::vector<std::uint32_t> inVehicle{};
     for (const auto& object : recording.Samples.back().Objects) inVehicle.push_back(object->Handle);
     EXPECT_EQ(inVehicle, (std::vector<std::uint32_t>{ k_Biped, k_Hog }));
+}
+
+TEST(TheaterRunTests, WhatTheGameDidNotDrawIsInNoRunOnlyWhileItWasHidden)
+{
+    // The agent drives from tick 4 to 8 with its rifle put away, and something hangs from the rifle.
+    constexpr std::uint32_t k_Scope{ 0xE0070007 };
+    std::vector<QuantizedPoseFrame> frames{};
+    for (std::uint32_t tick{ 0 }; tick <= 12; tick += k_Period)
+    {
+        const bool isDriving{ tick >= 4 && tick <= 8 };
+        PoseFrame frame{ .MatchId = k_Match, .GameTick = tick, .MapId = k_Map };
+        frame.Objects.push_back(Body(k_Biped, k_Agent, isDriving ? k_Hog : k_NoHandle, PoseRole::Biped, 1.0f, 0.0f, 0.0f));
+        PoseObject rifle{ Body(k_Rifle, k_Agent, k_Biped, PoseRole::Child, 1.0f, 0.0f, 0.5f) };
+        rifle.IsHidden = isDriving;
+        frame.Objects.push_back(std::move(rifle));
+        frame.Objects.push_back(Body(k_Scope, k_Agent, k_Rifle, PoseRole::Child, 1.0f, 0.0f, 0.6f));
+        frame.Objects.push_back(Body(k_Hog, k_Agent, k_NoHandle, PoseRole::Parent, 1.0f, 0.5f, 0.0f));
+        PoseObject loose{ Body(k_LooseFlag, k_NoHandle, k_NoHandle, PoseRole::World, 9.0f, 9.0f, 0.0f) };
+        loose.IsHidden = isDriving;
+        frame.Objects.push_back(std::move(loose));
+        frames.push_back(Codec::Quantize(frame));
+    }
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { frames }));
+
+    const std::vector<PoseReaderState> states{ files[0].State };
+    RunLocation agent{ Theater::LocateRun(states, Entry(1, 2, 10)) };
+    RunLocation player{ agent };
+    player.Scope = RunScope::FilmPlayer;
+    RunLocation world{ agent };
+    world.Scope = RunScope::FilmWorld;
+
+    const std::array<const RunLocation*, 3> runs{ &agent, &player, &world };
+    const std::vector<RunShare> shares{ ShareOf(files[0], { 0, 0 }, runs) };
+    const auto handlesAt{ [&shares](std::size_t run, std::size_t sample) {
+        std::vector<std::uint32_t> handles{};
+        for (const PoseBlockObject* object : shares[run].Samples[sample].Objects) handles.push_back(object->Handle);
+        return handles; } };
+    for (std::size_t run{ 0 }; run < runs.size(); ++run) ASSERT_EQ(shares[run].Samples.size(), frames.size());
+    for (std::size_t sample{ 0 }; sample < frames.size(); ++sample)
+    {
+        const bool isDriving{ sample >= 2 && sample <= 4 };
+        const std::vector<std::uint32_t> armed{ k_Biped, k_Rifle, k_Scope };
+        EXPECT_EQ(handlesAt(1, sample), isDriving ? std::vector<std::uint32_t>{ k_Biped } : armed) << sample;
+        EXPECT_EQ(handlesAt(2, sample), isDriving ? std::vector<std::uint32_t>{ k_Hog } : (std::vector<std::uint32_t>{ k_Hog, k_LooseFlag })) << sample;
+    }
+    EXPECT_EQ(handlesAt(0, 3), (std::vector<std::uint32_t>{ k_Biped, k_Hog }));
+}
+
+TEST(TheaterRunTests, AnObjectOfAMomentGoesAfterTheOnesThatStay)
+{
+    std::vector<QuantizedPoseFrame> frames{};
+    for (std::uint32_t tick{ 0 }; tick <= 12; tick += k_Period)
+    {
+        PoseFrame frame{ .MatchId = k_Match, .GameTick = tick, .MapId = k_Map };
+        // A grenade in the place of the table that comes before the others.
+        if (tick == 6) frame.Objects.push_back(Body(k_Rifle, k_NoHandle, k_NoHandle, PoseRole::World, 3.0f, 3.0f, 0.0f));
+        frame.Objects.push_back(Body(k_LooseFlag, k_NoHandle, k_NoHandle, PoseRole::World, 9.0f, 9.0f, 0.0f));
+        frame.Objects.push_back(Body(k_Hog, k_NoHandle, k_NoHandle, PoseRole::World, 1.0f, 0.5f, 0.0f));
+        frames.push_back(Codec::Quantize(frame));
+    }
+    std::vector<File> files{};
+    files.push_back(WriteFile(k_Pid, { frames }));
+
+    const std::vector<PoseReaderState> states{ files[0].State };
+    RunLocation world{ Theater::LocateRun(states, Entry(1, 2, 10)) };
+    world.Scope = RunScope::FilmWorld;
+    const std::array<const RunLocation*, 1> runs{ &world };
+    const std::vector<RunShare> shares{ ShareOf(files[0], { 0, 0 }, runs) };
+    ASSERT_EQ(shares[0].Samples.size(), frames.size());
+    for (const RunSample& sample : shares[0].Samples)
+    {
+        std::vector<std::uint32_t> handles{};
+        for (const PoseBlockObject* object : sample.Objects) handles.push_back(object->Handle);
+        std::vector<std::uint32_t> expected{ k_LooseFlag, k_Hog };
+        if (sample.GameTick == 6) expected.push_back(k_Rifle);
+        EXPECT_EQ(handles, expected) << sample.GameTick;
+    }
 }
 
 TEST(TheaterRunTests, AVersion1FileIsReadAsTheSameRunWithoutItsMapVariant)
