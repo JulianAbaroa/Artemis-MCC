@@ -247,6 +247,10 @@ TEST(HostLookTests, LooksAtTheWindowOfThisProcess)
     MemoryReaderService reader{};
     const HostLookService service{ reader };
 
+    // Windows takes a thread that has not read its messages for 5 s as hung, and the tests before this one may have been longer than that.
+    MSG message{};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != FALSE) DispatchMessageW(&message);
+
     // Out of the screen, without a button in the taskbar and without taking the focus. The largest one of the process is the one that is looked at.
     const HWND window{ CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, -30000, -30000, 9000, 9000, nullptr, nullptr,
         nullptr, nullptr) };
