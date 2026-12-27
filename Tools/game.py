@@ -260,14 +260,15 @@ def Lobby(timeout=170.0, is_launched=False, sleep=time.sleep, now=time.time, tar
         request = state.get("lobbyOpen")
         if (state.get("film") or {}).get("working"):
             return "other", "films are being opened. Wait for them (films) or cancel them (films --cancel)."
+        # Before lobbyReady: it takes MCC out of the lobby as soon as it can.
+        if request and request.get("state") == "Working" and request.get("target", "lobby") != target:
+            return "other", f"a request for the {request['target']} is being served. Wait for it."
         if target == "lobby" and state.get("lobbyReady"):
             return "ready", ""
         # A build without targets would open the lobby for any request.
         if request is None or (target != "lobby" and "target" not in request):
             return "unknown", ""
         if request.get("state") == "Working":
-            if request.get("target", "lobby") != target:
-                return "other", f"a request for the {request['target']} is being served. Wait for it."
             followed.add(request.get("id"))
             return "working", request.get("message")
         if request.get("id") == id or request.get("id") in followed:

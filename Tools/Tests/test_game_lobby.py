@@ -89,9 +89,11 @@ def test_the_theater_and_the_menu_wait_for_their_own_request(monkeypatch, tmp_pa
 def test_the_theater_is_not_asked_of_a_build_without_targets_nor_during_another_request(monkeypatch, tmp_path, capsys):
     code, artemis = Call(monkeypatch, tmp_path, lambda second, id: {}, target="theater")
     assert code == 1 and artemis.written == [] and "does not know" in capsys.readouterr().out
-    busy = {"lobbyOpen": {"id": "a", "target": "menu", "state": "Working", "message": "step"}}
-    code, artemis = Call(monkeypatch, tmp_path, lambda second, id: busy, target="theater")
-    assert code == 1 and artemis.written == [] and "the menu is being served" in capsys.readouterr().out
+    # The lobby is open, but the request will take MCC out of it.
+    busy = {"lobbyReady": True, "lobbyOpen": {"id": "a", "target": "menu", "state": "Working", "message": "step"}}
+    for target in ("theater", "lobby"):
+        code, artemis = Call(monkeypatch, tmp_path, lambda second, id: busy, target=target)
+        assert code == 1 and artemis.written == [] and "the menu is being served" in capsys.readouterr().out
 
 
 def test_lobby_prints_the_reason_of_a_failure(monkeypatch, tmp_path, capsys):
