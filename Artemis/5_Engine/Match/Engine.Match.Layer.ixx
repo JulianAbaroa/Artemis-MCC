@@ -22,6 +22,8 @@ export namespace Engine::Match
         using FilmOpenService = Engine::Match::System::FilmOpenService;
         using FilmProbeService = Engine::Match::System::FilmProbeService;
         using FilmQueueService = Engine::Match::System::FilmQueueService;
+        using FilmStallService = Engine::Match::System::FilmStallService;
+        using HostLookService = Engine::Match::System::HostLookService;
         using LobbyOpenService = Engine::Match::System::LobbyOpenService;
         using LobbyProbeService = Engine::Match::System::LobbyProbeService;
         using MapVariantCatalogService = Engine::Match::System::MapVariantCatalogService;
@@ -36,13 +38,15 @@ export namespace Engine::Match
         Layer(Services::Layer& service, Engine::Base::Layer& base) :
             m_LobbyProbeService(service.m_SettingsStore, base.m_MemoryReaderService),
             m_FilmProbeService(base.m_MemoryReaderService, m_LobbyProbeService),
-            m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_LobbyOpenStore,
-                m_MatchCycleStore),
+            m_LobbyOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService,
+                m_LobbyOpenStore, m_MatchConfigStore, m_MatchCycleStore),
             m_FilmOpenService(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_LobbyProbeService, m_FilmProbeService, m_LobbyOpenStore,
                 m_FilmOpenStore),
             m_FilmFolderService(service.m_Log),
-            m_FilmQueueService(service.m_Log, service.m_SettingsStore, base.m_FilmSpeedStore, m_FilmFolderService, m_FilmOpenService, m_LobbyOpenStore,
-                m_FilmOpenStore, m_FilmQueueStore),
+            m_HostLookService(base.m_MemoryReaderService),
+            m_FilmStallService(service.m_Log, base.m_PresentBeatStore, m_HostLookService),
+            m_FilmQueueService(service.m_Log, service.m_SettingsStore, base.m_FilmSpeedStore, m_FilmFolderService, m_FilmOpenService, m_FilmStallService,
+                m_LobbyOpenStore, m_FilmOpenStore, m_FilmQueueStore),
             m_MapVariantCatalogService(service.m_Log),
             m_MatchConfigService(service.m_Log, service.m_SettingsStore, m_MatchConfigStore),
             m_EngineInterfaceDetour(service.m_Log, base.m_AOBService, base.m_MemoryReaderService, m_MatchCycleStore, m_MatchConfigService,
@@ -72,6 +76,8 @@ export namespace Engine::Match
         LobbyOpenService m_LobbyOpenService;
         FilmOpenService m_FilmOpenService;
         FilmFolderService m_FilmFolderService;
+        HostLookService m_HostLookService;
+        FilmStallService m_FilmStallService;
         FilmQueueService m_FilmQueueService;
         MapVariantCatalogService m_MapVariantCatalogService;
         MatchConfigService m_MatchConfigService;

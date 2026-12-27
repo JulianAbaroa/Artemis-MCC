@@ -37,7 +37,8 @@ namespace Mod::Thread::System
         else
         {
             m_Recorder.Configure(Mod::Pose::Type::PoseRecorderOptions{ .Directory = std::filesystem::path{ appData } / k_FolderName,
-                .Pid = static_cast<std::uint32_t>(::GetCurrentProcessId()) });
+                .Pid = static_cast<std::uint32_t>(::GetCurrentProcessId()),
+                .OnFilmFile = [&store = m_Match.m_FilmQueueStore](const std::filesystem::path& file) { store.SetPoses(file); } });
         }
 
         while (lifecycle.IsRunning())

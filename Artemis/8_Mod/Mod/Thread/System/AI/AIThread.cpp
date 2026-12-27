@@ -351,7 +351,7 @@ namespace Mod::Thread::System
 
         frame.MapVariantName = m_PoseVariantName;
         frame.MapVariantHash = m_PoseVariantHash;
-        m_Pose.Submit(frame);
+        m_Pose.Submit(frame, isFilm);
     }
 
     auto AIThread::ExecuteTick(const CapturedTick& tick) -> bool

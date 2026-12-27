@@ -49,6 +49,11 @@ export namespace Engine::Match::Type::FilmQueue
         std::string Message{};
         // The .gmatch, also when it is not whole.
         std::filesystem::path Match{};
+        // The .gpose, known since the film starts and whole once it is over, unless the disk failed (the log says it).
+        // Empty when the poses of the films are not recorded and in a film that was only asked to be opened.
+        std::filesystem::path Poses{};
+        // How the first try went, for a film that is tried again. Empty in the first one.
+        std::string FirstTry{};
     };
 
     struct FilmQueueStatus
@@ -105,6 +110,8 @@ export namespace Engine::Match::Type::FilmQueue
         FilmJobState Result{ FilmJobState::Failed };
         std::string Message{};
         bool IsLeaveAsked{ false };
+        // It failed because it stood still, so it is tried again.
+        bool IsStill{ false };
 
         // Speed the queue set, and the one that was set before, to put it back. Only if the queue changed it.
         float Speed{ 0.0f };

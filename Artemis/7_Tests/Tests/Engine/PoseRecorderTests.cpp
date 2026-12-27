@@ -267,6 +267,68 @@ TEST_F(PoseRecorderTests, AFileThatPassesTheSizeIsClosedWithItsFooterAndAnotherO
     EXPECT_EQ(total, 4u);
 }
 
+TEST_F(PoseRecorderTests, EachFilmHasAFileOfItsOwnThatIsWholeWhenTheFilmIsOver)
+{
+    // Files of a block and blocks of a frame: a match is cut in files and a film is not.
+    m_Queue = std::make_unique<PoseQueueStore>(k_NoLimit);
+    m_Recorder = std::make_unique<PoseRecorderService>(m_Log, m_Telemetry, *m_Queue);
+    std::vector<std::filesystem::path> told{};
+    m_Recorder->Configure(PoseRecorderOptions{ .Directory = m_Directory, .Pid = k_Pid, .MaxFileBytes = 1, .Writer = PoseWriterOptions{ .BlockBytes = 1 },
+        .OnFilmFile = [&](const std::filesystem::path& file) { told.push_back(file); },
+        .Now = [this] { return std::chrono::system_clock::time_point{ std::chrono::seconds{ m_Clock++ } }; } });
+
+    const auto send{ [&](std::uint32_t match, std::uint32_t frames, bool isFilm) {
+        for (std::uint32_t tick{ 0 }; tick < frames; ++tick) m_Recorder->Submit(MakeFrame(match, tick * k_SampleEveryTicks), isFilm);
+    } };
+    send(1, 2, false);
+    send(2, 4, true);
+    m_Recorder->EndMatch();
+    this->Drain();
+
+    // The first film is over and the game goes on.
+    ASSERT_EQ(told.size(), 1u);
+    PoseReaderState first{};
+    EXPECT_EQ(this->Read(told[0], first).size(), 4u);
+    EXPECT_FALSE(first.IsCut);
+
+    // Another one without the end of the one before, and a match.
+    send(3, 3, true);
+    send(4, 5, true);
+    send(5, 1, false);
+    this->Close();
+
+    ASSERT_EQ(told.size(), 3u);
+    const std::array<std::size_t, 3> sizes{ 4, 3, 5 };
+    for (std::size_t film{ 0 }; film < told.size(); ++film)
+    {
+        PoseReaderState state{};
+        const auto frames{ this->Read(told[film], state) };
+        EXPECT_FALSE(state.IsCut);
+        EXPECT_EQ(frames.size(), sizes[film]);
+        for (const PoseFrame& frame : frames) EXPECT_EQ(frame.MatchId, film + 2);
+    }
+    EXPECT_EQ(this->Files().size(), 6u);
+}
+
+TEST_F(PoseRecorderTests, AMatchDoesNotShareItsFileWithAFilm)
+{
+    m_Recorder->Submit(MakeFrame(1, 0));
+    m_Recorder->Submit(MakeFrame(2, 0), true);
+    m_Recorder->Submit(MakeFrame(3, 0));
+    m_Recorder->Submit(MakeFrame(4, 0));
+    this->Close();
+
+    const auto files{ this->Files() };
+    ASSERT_EQ(files.size(), 3u);
+    const std::array<std::size_t, 3> sizes{ 1, 1, 2 };
+    for (std::size_t file{ 0 }; file < files.size(); ++file)
+    {
+        PoseReaderState state{};
+        EXPECT_EQ(this->Read(files[file], state).size(), sizes[file]);
+        EXPECT_FALSE(state.IsCut);
+    }
+}
+
 TEST_F(PoseRecorderTests, CyclingDeletesTheOldestPoseFilesOfTheFolderNeverTheOpenOneNorOtherFiles)
 {
     std::filesystem::create_directories(m_Directory);
@@ -314,6 +376,27 @@ TEST_F(PoseRecorderTests, AKeepLimitUnderTheSizeOfAFileCountsAsOneFileSoTheSessi
     this->Close();
 
     EXPECT_EQ(this->Files().size(), 4u);
+}
+
+TEST_F(PoseRecorderTests, ASessionKeepsItsFilmsAndItsLastTwoFilesOfMatchesOverTheLimit)
+{
+    std::filesystem::create_directories(m_Directory);
+    std::ofstream{ m_Directory / "20200101_000000_1.gpose", std::ios::binary } << std::string(1000, 'x');
+
+    // Every match closes its file, and every file is over the limit.
+    this->Make(k_NoLimit, 1, PoseWriterOptions{ .BlockBytes = 1 });
+    m_Recorder->SetKeepBytes(1);
+    for (const std::uint32_t film : { 1u, 2u, 3u }) m_Recorder->Submit(MakeFrame(film, 0), true);
+    for (const std::uint32_t match : { 4u, 5u, 6u, 7u }) m_Recorder->Submit(MakeFrame(match, 0));
+    this->Close();
+
+    std::vector<std::uint32_t> matches{};
+    for (const auto& file : this->Files())
+    {
+        PoseReaderState state{};
+        for (const PoseFrame& frame : this->Read(file, state)) matches.push_back(frame.MatchId);
+    }
+    EXPECT_EQ(matches, (std::vector<std::uint32_t>{ 1, 2, 3, 6, 7 }));
 }
 
 TEST_F(PoseRecorderTests, WhenEveryNameOfTheSecondIsTakenItLogsOneWarningAndWritesNoFileNorOverwritesOne)

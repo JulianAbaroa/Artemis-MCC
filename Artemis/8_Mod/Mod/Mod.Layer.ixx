@@ -194,7 +194,7 @@ export namespace Mod
         BenchThread m_Bench{ m_Service, m_Base, m_UI.m_BenchUIService };
         BridgeThread m_Bridge{ m_Service, m_Base, m_Transport, m_Export };
         DumpThread m_Dump{ m_Service, m_Base, m_UI.m_TickDumpUIService };
-        PoseThread m_Pose{ m_Service, m_Base, m_PoseRecorder };
+        PoseThread m_Pose{ m_Service, m_Base, m_Match, m_PoseRecorder };
         MatchThread m_MatchWriter{ m_Service, m_Base, m_Match, m_MatchRecorder };
         FilmThread m_Film{ m_Service, m_Base, m_Match };
 

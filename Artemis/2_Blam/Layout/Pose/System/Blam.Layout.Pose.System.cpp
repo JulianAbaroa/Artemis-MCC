@@ -82,6 +82,9 @@ namespace
     constexpr std::uint8_t k_RoleMask{ (1 << k_RoleBits) - 1 };
     constexpr std::uint32_t k_PartFirstVersion{ 3 };
 
+    // First version whose flags say whether the object is hidden.
+    constexpr std::uint32_t k_HiddenFirstVersion{ 4 };
+
     // Axes of a position.
     constexpr std::size_t k_Axes{ 3 };
 
@@ -225,6 +228,7 @@ namespace
             .ParentHandle = object.ParentHandle,
             .Role = object.Role,
             .Part = object.Part,
+            .IsHidden = object.IsHidden,
             .Team = object.Team,
             .DefinitionIndex = object.DefinitionIndex };
 
@@ -260,6 +264,7 @@ namespace
             .ParentHandle = quantized.ParentHandle,
             .Role = quantized.Role,
             .Part = quantized.Part,
+            .IsHidden = quantized.IsHidden,
             .Team = quantized.Team,
             .DefinitionIndex = quantized.DefinitionIndex,
             .Appearance = quantized.Appearance };
@@ -342,6 +347,7 @@ namespace
         if (isMeta) flags |= PoseFlag::k_Meta;
         if (isAppearance) flags |= PoseFlag::k_Appearance;
         if (isScale) flags |= PoseFlag::k_Scale;
+        if (object.IsHidden) flags |= PoseFlag::k_Hidden;
         StreamOf(state, PoseStream::Flags).push_back(flags);
 
         if (isMeta)
@@ -622,6 +628,12 @@ namespace
         return true;
     }
 
+    // return: Whether the flags of an object say that it is hidden. Not kept from the frame before.
+    auto IsHiddenIn(std::uint32_t version, std::uint8_t flags) -> bool
+    {
+        return version >= k_HiddenFirstVersion && (flags & PoseFlag::k_Hidden) != 0;
+    }
+
     // Reads the meta data of an object, its handle only when it is new.
     // return: Empty, or what is wrong.
     template <typename TObject>
@@ -650,6 +662,7 @@ namespace
         if (previous == nullptr && (!isFull || (flags & PoseFlag::k_Meta) == 0)) return "a new object without its full data";
 
         if (previous != nullptr) object = *previous;
+        object.IsHidden = IsHiddenIn(version, flags);
 
         if ((flags & PoseFlag::k_Meta) != 0)
         {
@@ -910,6 +923,7 @@ namespace
                     isNew = false;
                     expected = index + 1;
                 }
+                object.IsHidden = IsHiddenIn(version, flags);
 
                 const bool isFull{ (flags & PoseFlag::k_Full) != 0 };
                 if (isNew && (!isFull || (flags & PoseFlag::k_Meta) == 0)) return FailPoses(CorruptFrame(frameIndex, "a new object without its full data"));

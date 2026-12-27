@@ -414,6 +414,55 @@ TEST(PoseRuntimeTests, AFilmHasTheLooseWeaponAndTheBodyAndAMatchDoesNot)
     EXPECT_EQ(Find(match, k_DeadBiped), nullptr);
 }
 
+// One in the air is of the world. One that is stuck goes with what it is stuck to, and a biped has it as a child.
+TEST(PoseRuntimeTests, AFilmHasTheProjectilesAndAMatchOnlyTheOneStuckToABiped)
+{
+    constexpr std::uint32_t k_Flying{ 0x2010'0020u };
+    constexpr std::uint32_t k_Stuck{ 0x2011'0021u };
+    constexpr std::uint32_t k_OnVehicle{ 0x2012'0022u };
+
+    Scene scene{ MakeScene() };
+    scene.AddObject(k_Flying, k_NoHandle, k_NoHandle, k_NoHandle, 30);
+    scene.AddObject(k_Stuck, k_Biped0, k_NoHandle, k_NoHandle, 31);
+    scene.AddObject(k_OnVehicle, k_Vehicle, k_NoHandle, k_NoHandle, 32);
+    scene.Objects.at(k_Ability).NextSiblingHandle = k_Stuck;
+    scene.Objects.at(k_Vehicle).ChildHandle = k_OnVehicle;
+    scene.Objects.at(k_Vehicle).Specific = Vehicle{};
+    for (const std::uint32_t handle : { k_Flying, k_Stuck, k_OnVehicle }) scene.Objects.at(handle).Specific = Projectile{};
+
+    const PoseFrame film{ scene.Build(true) };
+    ASSERT_NE(Find(film, k_Flying), nullptr);
+    EXPECT_EQ(Find(film, k_Flying)->Role, PoseRole::World);
+    ASSERT_NE(Find(film, k_OnVehicle), nullptr);
+    EXPECT_EQ(Find(film, k_OnVehicle)->Role, PoseRole::World);
+    ASSERT_NE(Find(film, k_Stuck), nullptr);
+    EXPECT_EQ(Find(film, k_Stuck)->Role, PoseRole::Child);
+    EXPECT_EQ(Find(film, k_Stuck)->Part, PosePart::OtherChild);
+
+    const PoseFrame match{ scene.Build() };
+    EXPECT_EQ(Find(match, k_Flying), nullptr);
+    EXPECT_EQ(Find(match, k_OnVehicle), nullptr);
+    EXPECT_NE(Find(match, k_Stuck), nullptr);
+}
+
+TEST(PoseRuntimeTests, AWeaponTheEngineHidesComesHidden)
+{
+    using Blam::Layout::Object::Type::Constant::k_ObjectFlagsOffset;
+
+    Scene scene{ MakeScene() };
+    scene.Raw = Snapshot{};
+    OwnedObject datum{ MakeDatum(k_LooseWeapon, 1) };
+    // Other flags next to the one of object_hide.
+    Put(datum.Bytes, k_ObjectFlagsOffset, std::uint32_t{ 0x103 });
+    PutObject(scene.Raw, datum);
+    datum = MakeDatum(k_Weapon0, 1);
+    Put(datum.Bytes, k_ObjectFlagsOffset, std::uint32_t{ 0x102 });
+    PutObject(scene.Raw, datum);
+
+    const PoseFrame film{ scene.Build(true) };
+    for (const PoseObject& object : film.Objects) EXPECT_EQ(object.IsHidden, object.Handle == k_LooseWeapon) << object.Handle;
+}
+
 TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
 {
     using Blam::Runtime::Pose::System::IsLoose;
@@ -423,7 +472,7 @@ TEST(PoseRuntimeTests, WhatTheEngineCanMoveIsLoose)
     object.Specific = Scenery{};
     EXPECT_FALSE(IsLoose(object));
     object.Specific = Projectile{};
-    EXPECT_FALSE(IsLoose(object));
+    EXPECT_TRUE(IsLoose(object));
     object.Specific = Equipment{};
     EXPECT_TRUE(IsLoose(object));
 

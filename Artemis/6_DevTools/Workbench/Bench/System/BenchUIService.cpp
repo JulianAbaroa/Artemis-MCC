@@ -64,7 +64,9 @@ namespace
     using Engine::Match::Type::FilmQueue::FilmQueueRequest;
     using Engine::Match::Type::FilmQueue::FilmQueueStatus;
     using Engine::Match::System::FilmQueueService;
+    using Engine::Match::System::LobbyOpenService;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
     using DevTools::Gui::Style::Type::StatusKind;
     using DevTools::Gui::Widget::System::DisabledScope;
     using DevTools::Gui::Widget::System::StatusGuiService;
@@ -426,8 +428,8 @@ namespace
         std::string jobs{};
         for (const FilmJob& job : films.Jobs)
         {
-            jobs += std::format("{}{{\"film\":\"{}\",\"state\":\"{}\",\"message\":\"{}\",\"match\":\"{}\"}}", jobs.empty() ? "" : ",",
-                JsonEscape(ToUtf8(job.Film)), ToText(job.State), JsonEscape(job.Message), JsonEscape(ToUtf8(job.Match)));
+            jobs += std::format("{}{{\"film\":\"{}\",\"state\":\"{}\",\"message\":\"{}\",\"match\":\"{}\",\"poses\":\"{}\"}}", jobs.empty() ? "" : ",",
+                JsonEscape(ToUtf8(job.Film)), ToText(job.State), JsonEscape(job.Message), JsonEscape(ToUtf8(job.Match)), JsonEscape(ToUtf8(job.Poses)));
         }
 
         const FilmJob current{ films.Jobs.empty() ? FilmJob{} : films.Jobs[films.Current] };
@@ -445,6 +447,12 @@ namespace
         case LobbyOpenState::Failed: return "Failed";
         }
         return "Unknown";
+    }
+
+    // return: The word of the request of a tool (LobbyOpenService::ParseTarget).
+    auto ToText(LobbyOpenTarget target) -> std::string_view
+    {
+        return target == LobbyOpenTarget::Theatre ? "theater" : target == LobbyOpenTarget::MainMenu ? "menu" : "lobby";
     }
 
     // return: The list as a JSON array of strings.
@@ -618,7 +626,7 @@ namespace DevTools::Workbench::Bench::System
             const DisabledScope scenario{ m_BenchUIStore.IsScenarioRunning(), "A bench scenario is running" };
 
             ImGui::InputTextMultiline("##FilmPaths", m_FilmPaths.data(), m_FilmPaths.size(), ImVec2{ -1.0f, ImGui::GetTextLineHeight() * k_FilmLines });
-            scenario.Tooltip("Path of a film (.mov) per line, from any folder.");
+            scenario.Tooltip("Path of a film (.mov or .film) per line, from any folder.");
 
             ImGui::SetNextItemWidth(k_FilmMinutesWidth);
             ImGui::InputInt("minutes per film", &m_FilmMinutes, 0);
@@ -1913,8 +1921,9 @@ namespace DevTools::Workbench::Bench::System
 
         if (const auto lobby{ this->TakeOpenRequest(run, k_LobbyFileName) }; !lobby.empty())
         {
-            if (m_LobbyOpenStore.Request(lobby.front())) m_Log.Message("[BenchUIService] INFO: Lobby requested ({}).", lobby.front());
-            else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, another one is being served.", lobby.front());
+            const auto target{ LobbyOpenService::ParseTarget(lobby) };
+            if (target && m_LobbyOpenStore.Request(lobby.front(), *target)) m_Log.Message("[BenchUIService] INFO: Requested to open the {} ({}).", ToText(*target), lobby.front());
+            else m_Log.Message("[BenchUIService] WARNING: Lobby request {} dropped, it is unreadable or another one is being served.", lobby.front());
         }
 
         if (const auto lines{ this->TakeOpenRequest(run, k_FilmFileName) }; !lines.empty())
@@ -2224,7 +2233,7 @@ namespace DevTools::Workbench::Bench::System
         const auto lobbyOpen{ m_LobbyOpenStore.GetStatus() };
         const std::string text{ std::format("{{\"heartbeat\":\"{}\",\"lobbyReady\":{},\"phase\":\"{}\",\"scenario\":\"{}\","
             "\"match\":\"{}\",\"matchIndex\":{},\"matchCount\":{},\"tick\":{},\"engineStarts\":{},\"engineDestroys\":{},"
-            "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"lobbyOpen\":{{\"id\":\"{}\",\"state\":\"{}\",\"message\":\"{}\"}},"
+            "\"lastLaunch\":\"{}\",\"lastLeave\":\"{}\",\"lobbyOpen\":{{\"id\":\"{}\",\"target\":\"{}\",\"state\":\"{}\",\"message\":\"{}\"}},"
             "\"film\":{},"
             "\"message\":\"{}\",\"configs\":{}}}",
             UtcNow(), m_MatchCycleStore.IsLobbyOpen(), hasScenario ? ToText(run.Phase) : "Waiting",
@@ -2232,7 +2241,7 @@ namespace DevTools::Workbench::Bench::System
             hasScenario ? index + 1 : 0, run.Reports.size(), report != nullptr ? report->Ticks : 0,
             m_MatchCycleStore.GetEngineStarts(), m_MatchCycleStore.GetEngineDestroys(),
             JsonEscape(m_MatchConfigStore.GetLastLaunch()), JsonEscape(m_MatchCycleStore.GetLastLeave()),
-            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message),
+            JsonEscape(lobbyOpen.Id), ToText(lobbyOpen.Target), ToText(lobbyOpen.State), JsonEscape(lobbyOpen.Message),
             ToJson(m_FilmQueueStore.GetStatus()), JsonEscape(status),
             ToJson(m_MatchConfigService.ListConfigs())) };
 

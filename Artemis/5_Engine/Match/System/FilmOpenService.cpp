@@ -2,16 +2,12 @@ module Engine.Match.System;
 import :FilmOpen;
 
 import Engine.Base.Host.Type;
-import Engine.Base.Hook.System;
 import Engine.Match.Type;
 import std;
 
 namespace
 {
-    using Engine::Base::Hook::System::ResolveRelative;
     using Engine::Match::Type::FilmOpen::FilmOpenAction;
-    using Engine::Match::Type::FilmOpen::GetMenuSessionFunction;
-    using Engine::Match::Type::FilmOpen::SetLobbyModeFunction;
     using Engine::Match::Type::FilmProbe::LeaveGameFunction;
     using Engine::Match::Type::FilmProbe::StartFilmFunction;
     using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
@@ -20,15 +16,6 @@ namespace
     using Engine::Match::Type::LobbyProbe::ProbeScreen;
 
     using Engine::Base::Host::Type::k_HostModuleName;
-    using Engine::Match::Type::FilmOpen::k_BackLobbyMode;
-    using Engine::Match::Type::FilmOpen::k_GetMenuSessionDisplacementOffset;
-    using Engine::Match::Type::FilmOpen::k_GetMenuSessionNextInstructionOffset;
-    using Engine::Match::Type::FilmOpen::k_GetMenuSessionRva;
-    using Engine::Match::Type::FilmOpen::k_LocalSessionKind;
-    using Engine::Match::Type::FilmOpen::k_SetLobbyModeDisplacementOffset;
-    using Engine::Match::Type::FilmOpen::k_SetLobbyModeNextInstructionOffset;
-    using Engine::Match::Type::FilmOpen::k_SetLobbyModeRva;
-    using Engine::Match::Type::FilmOpen::k_TheatreIsBackBlockedOffset;
     using Engine::Match::Type::FilmProbe::k_EndCodeRva;
     using Engine::Match::Type::FilmProbe::k_FilmGameMode;
     using Engine::Match::Type::FilmProbe::k_FilmProbeWindow;
@@ -43,10 +30,13 @@ namespace
     using Engine::Match::Type::FilmProbe::k_TheatreFilmIdOffset;
     using Engine::Match::Type::FilmProbe::k_TheatreReadyStep;
     using Engine::Match::Type::FilmProbe::k_TheatreStepOffset;
+    using Engine::Match::Type::LobbyOpen::k_BackLobbyMode;
     using Engine::Match::Type::LobbyOpen::k_GameConfigurationRva;
+    using Engine::Match::Type::LobbyOpen::k_LocalSessionKind;
     using Engine::Match::Type::LobbyOpen::k_MainMenuState;
     using Engine::Match::Type::LobbyOpen::k_QuietTime;
     using Engine::Match::Type::LobbyOpen::k_ReachTitle;
+    using Engine::Match::Type::LobbyOpen::k_TheatreIsBackBlockedOffset;
     using Engine::Match::Type::LobbyOpen::k_TheatreState;
 
     using std::chrono::seconds;
@@ -87,14 +77,9 @@ namespace Engine::Match::System
         const std::uintptr_t leaveGame{ m_AOBService.FindFunctionAtRva(k_LeaveGamePrologue, k_LeaveGameRva, k_FilmProbeWindow, k_HostModuleName) };
         const std::uintptr_t moduleBase{ openTheatre != 0 ? openTheatre - k_OpenTheatreRva : 0 };
 
-        // The two functions of the sessions are the ones the button of the Theater calls, so they are read from it.
-        const std::uintptr_t getSession{ openTheatre != 0 ? ResolveRelative(openTheatre, k_GetMenuSessionDisplacementOffset,
-            k_GetMenuSessionNextInstructionOffset) : 0 };
-        const std::uintptr_t setLobbyMode{ openTheatre != 0 ? ResolveRelative(openTheatre, k_SetLobbyModeDisplacementOffset,
-            k_SetLobbyModeNextInstructionOffset) : 0 };
+        const auto sessions{ LobbyOpenService::FindSessionFunctions(openTheatre, moduleBase) };
 
-        if (openTheatre == 0 || startFilm == 0 || leaveGame == 0 || getSession != moduleBase + k_GetMenuSessionRva || setLobbyMode != moduleBase + k_SetLobbyModeRva
-            || !m_LobbyProbeService.IsExpectedBuild(moduleBase))
+        if (startFilm == 0 || leaveGame == 0 || !sessions || !m_LobbyProbeService.IsExpectedBuild(moduleBase))
         {
             m_Log.Message("[FilmOpenService] ERROR: MCC is not the build Artemis knows, the films have to be opened by hand.");
             m_FilmOpenStore.SetUnavailable("MCC is not the build Artemis knows.");
@@ -102,7 +87,7 @@ namespace Engine::Match::System
         }
 
         this->SetFunctions(FilmOpenFunctions{ .ModuleBase = moduleBase, .StartFilm = reinterpret_cast<StartFilmFunction>(startFilm),
-            .GetMenuSession = reinterpret_cast<GetMenuSessionFunction>(getSession), .SetLobbyMode = reinterpret_cast<SetLobbyModeFunction>(setLobbyMode),
+            .GetMenuSession = sessions->GetMenuSession, .SetLobbyMode = sessions->SetLobbyMode,
             .LeaveGame = reinterpret_cast<LeaveGameFunction>(leaveGame) });
         return true;
     }
@@ -145,7 +130,7 @@ namespace Engine::Match::System
         const steady_clock::time_point now{ steady_clock::now() };
         const bool isLeaving{ request->Target == LobbyOpenTarget::LeaveFilm };
         const bool isGivenUp{ !isLeaving && !m_Progress.IsStarted && m_FilmOpenStore.IsCancelAsked() };
-        FilmOpenStep step{ isGivenUp ? Fail("Cancelled.") : isLeaving ? FilmOpenService::DecideLeave(facts, request->Time, now, m_Progress)
+        FilmOpenStep step{ isGivenUp ? Fail("Cancelled.") : isLeaving ? FilmOpenService::DecideLeave(facts, now, m_Progress)
             : FilmOpenService::Decide(facts, request->Time, now, m_Progress) };
 
         if (step.Action == FilmOpenAction::OpenTheatre)
@@ -256,10 +241,10 @@ namespace Engine::Match::System
         return { .Action = FilmOpenAction::ChooseFilm, .State = LobbyOpenState::Working, .Message = "The Theater is open, choosing the film." };
     }
 
-    auto FilmOpenService::DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
-        FilmOpenProgress& progress) -> FilmOpenStep
+    auto FilmOpenService::DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point now, FilmOpenProgress& progress) -> FilmOpenStep
     {
-        if (now - requestTime >= k_BackTimeout)
+        if (!progress.LeaveSince) progress.LeaveSince = now;
+        if (now - *progress.LeaveSince >= k_BackTimeout)
         {
             return Fail(std::format("MCC was not back in its menus {} s after the film (loader {}, {}).", k_BackTimeout.count(), facts.LoaderPhase,
                 LobbyOpenService::DescribePlace(facts.Snapshot)));

@@ -41,15 +41,15 @@ class Artemis:
         if self.takes and path.exists():
             self.id = path.read_bytes().decode()
             self.written.append(self.id)
-            assert self.id.endswith("\n") and len(self.id.split()) == 1
-            self.id = self.id.strip()
+            assert self.id.endswith("\n") and self.id.split()[1:] in ([], ["theater"], ["menu"])
+            self.id = self.id.split()[0]
             path.unlink()
 
     def Now(self):
         return float(self.clock)
 
 
-def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_launched=False, **kw):
+def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_launched=False, target="lobby", **kw):
     """pid gives the pid of MCC in watcher.json at each second, None when it does not run, "stopped" when the watcher does not."""
     artemis = Artemis(tmp_path, play, **kw)
     monkeypatch.setattr(game, "GAME", str(tmp_path))
@@ -57,7 +57,7 @@ def Call(monkeypatch, tmp_path, play, timeout=60, pid=lambda second: 100, is_lau
     monkeypatch.setattr(game, "Watcher", lambda: None if pid(artemis.clock) == "stopped" else
                         {"heartbeat": f"w{artemis.clock}", "mccRunning": pid(artemis.clock) is not None, "pid": pid(artemis.clock)})
     monkeypatch.setattr(game.livechat, "Interrupt", lambda text: None)
-    code = game.Lobby(timeout, is_launched, sleep=artemis.Sleep, now=artemis.Now)
+    code = game.Lobby(timeout, is_launched, sleep=artemis.Sleep, now=artemis.Now, target=target)
     assert not (tmp_path / "lobby.txt").exists() and not (tmp_path / "lobby.txt.tmp").exists()
     return code, artemis
 
@@ -73,6 +73,27 @@ def test_lobby_asks_once_and_waits_until_it_is_ready(monkeypatch, tmp_path):
         return dict(Request(id, "Working") if id else {}, lobbyReady=second > 30)
     code, artemis = Call(monkeypatch, tmp_path, Play)
     assert code == 0 and len(artemis.written) == 1
+
+
+@pytest.mark.parametrize("target", ["theater", "menu"])
+def test_the_theater_and_the_menu_wait_for_their_own_request(monkeypatch, tmp_path, target):
+    def Play(second, id):
+        # The lobby is open: it is not what was asked for.
+        shown = {"id": id or "old", "target": target, "state": "Ready" if not id or second > 20 else "Working", "message": "step"}
+        return {"lobbyReady": True, "lobbyOpen": shown}
+    code, artemis = Call(monkeypatch, tmp_path, Play, target=target)
+    assert code == 0 and artemis.clock > 20
+    assert [text.split("\n")[1] for text in artemis.written] == [target]
+
+
+def test_the_theater_is_not_asked_of_a_build_without_targets_nor_during_another_request(monkeypatch, tmp_path, capsys):
+    code, artemis = Call(monkeypatch, tmp_path, lambda second, id: {}, target="theater")
+    assert code == 1 and artemis.written == [] and "does not know" in capsys.readouterr().out
+    # The lobby is open, but the request will take MCC out of it.
+    busy = {"lobbyReady": True, "lobbyOpen": {"id": "a", "target": "menu", "state": "Working", "message": "step"}}
+    for target in ("theater", "lobby"):
+        code, artemis = Call(monkeypatch, tmp_path, lambda second, id: busy, target=target)
+        assert code == 1 and artemis.written == [] and "the menu is being served" in capsys.readouterr().out
 
 
 def test_lobby_prints_the_reason_of_a_failure(monkeypatch, tmp_path, capsys):
@@ -140,7 +161,8 @@ def test_an_interruption_leaves_no_request_behind(monkeypatch, tmp_path):
     assert not (tmp_path / "lobby.txt").exists()
 
 
-@pytest.mark.parametrize("fields, text", [({"lobbyOpen": None}, "does not know"), ({"scenario": "s1"}, "s1 is running")])
+@pytest.mark.parametrize("fields, text", [({"lobbyOpen": None}, "does not know"), ({"scenario": "s1"}, "s1 is running"),
+                                          ({"film": {"id": "a", "working": True}}, "films are being opened")])
 def test_lobby_fails_without_asking_when_it_cannot_be_served(monkeypatch, tmp_path, capsys, fields, text):
     code, artemis = Call(monkeypatch, tmp_path, lambda second, id: fields)
     assert code == 1 and artemis.written == []
@@ -254,7 +276,7 @@ def test_film_fails_without_asking_when_it_cannot_be_served(monkeypatch, tmp_pat
     assert text in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("path", [None, "", "C:\\Films\\uno.film", "C:\\Films\\uno.mov\nC:\\Films\\dos.mov"])
+@pytest.mark.parametrize("path", [None, "", "C:\\Films\\uno.gmatch", "C:\\Films\\uno.mov\nC:\\Films\\dos.mov"])
 def test_film_refuses_what_is_not_the_path_of_a_film(monkeypatch, tmp_path, path):
     code, taken = CallFilm(monkeypatch, tmp_path, lambda second, id: Shown("", False, "Idle"), path=path)
     assert code == 1 and taken == []
@@ -290,7 +312,7 @@ class Queue:
         if self.start is not None and self.film["working"]:
             done = (self.clock - self.start) // 5
             for job, state in list(zip(self.film["jobs"], self.states))[:done]:
-                job.update(state=state, message="how it went", match="C:\\m.gmatch" if state == "Saved" else "")
+                job.update(state=state, message="how it went", match="C:\\m.gmatch" if state == "Saved" else "", poses="C:\\p.gpose" if state == "Saved" else "")
             self.film["current"] = min(done, len(self.film["jobs"]) - 1)
             self.film["working"] = done < len(self.film["jobs"])
 
@@ -298,10 +320,10 @@ class Queue:
 def test_films_asks_for_the_list_once_and_tells_how_each_one_went(monkeypatch, tmp_path, capsys):
     (tmp_path / "list.txt").write_text('\ufeffC:\\Films\\a b.mov\n\n"D:\\\u00e1.mov"\n', encoding="utf-8")
     artemis = Queue(monkeypatch, tmp_path, ("Saved", "Saved", "Saved"))
-    assert game.Films([str(tmp_path / "list.txt"), "C:\\c.mov"], 7.5, 1800, 100, artemis.Sleep, artemis.Now) == 0
-    assert len(artemis.taken) == 1 and artemis.taken[0][1:] == ["queue 7.5 1800", "C:\\Films\\a b.mov", "D:\\\u00e1.mov", "C:\\c.mov", ""]
+    assert game.Films([str(tmp_path / "list.txt"), "C:\\c.film"], 7.5, 1800, 100, artemis.Sleep, artemis.Now) == 0
+    assert len(artemis.taken) == 1 and artemis.taken[0][1:] == ["queue 7.5 1800", "C:\\Films\\a b.mov", "D:\\\u00e1.mov", "C:\\c.film", ""]
     out = capsys.readouterr().out
-    assert "3 of 3 saved" in out and "a b.mov: how it went -> C:\\m.gmatch" in out
+    assert "3 of 3 saved" in out and "a b.mov: how it went -> C:\\m.gmatch + C:\\p.gpose\n" in out
 
 
 def test_films_fails_if_one_was_not_saved(monkeypatch, tmp_path, capsys):
@@ -320,7 +342,7 @@ def test_films_goes_on_alone_after_the_timeout_and_can_be_waited_again(monkeypat
 
 
 @pytest.mark.parametrize("names, speed, limit", [
-    (["C:\\a.film"], 0.0, 3600), (["C:\\a.mov"], 11.0, 3600), (["C:\\a.mov"], -1.0, 3600), (["C:\\a.mov"], float("nan"), 3600), (["C:\\a.mov"], 0.0, 0),
+    (["C:\\a.gmatch"], 0.0, 3600), (["C:\\a.mov"], 11.0, 3600), (["C:\\a.mov"], -1.0, 3600), (["C:\\a.mov"], float("nan"), 3600), (["C:\\a.mov"], 0.0, 0),
     (["C:\\a.mov"], 0.0, 99999), (["no_such_list.txt"], 0.0, 3600), (["C:\\a.mov"] * 501, 0.0, 3600)])
 def test_films_refuses_a_bad_request(monkeypatch, tmp_path, names, speed, limit):
     artemis = Queue(monkeypatch, tmp_path)

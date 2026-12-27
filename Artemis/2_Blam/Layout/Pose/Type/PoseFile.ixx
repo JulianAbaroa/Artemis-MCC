@@ -70,6 +70,8 @@ export namespace Blam::Layout::Pose::Type
         inline constexpr std::uint8_t k_Appearance{ 4 };
         // Every node has a float scale.
         inline constexpr std::uint8_t k_Scale{ 8 };
+        // The object is hidden in this frame. Of version 4: before, the bit says nothing.
+        inline constexpr std::uint8_t k_Hidden{ 16 };
     }
 
     // What a file says about itself.

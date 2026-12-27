@@ -138,7 +138,8 @@ namespace Engine::Match::System
 
     auto FilmFolderService::PrepareFilm(const FilmFolders& folders, const path& film, std::string_view playing) -> std::string
     {
-        if (!HasExtension(film, k_FilmExtension)) throw std::runtime_error(Describe(film) + " is not a .mov file");
+        const bool isListed{ HasExtension(film, k_FilmExtension) };
+        if (!isListed && !HasExtension(film, k_AutosaveExtension)) throw std::runtime_error(Describe(film) + " is not a .mov or .film file");
         if (!std::filesystem::is_directory(folders.Movie)) throw std::runtime_error("MCC has no folder of films (" + Describe(folders.Movie) + ")");
 
         std::array<char, k_FilmMagic.size()> magic{};
@@ -147,7 +148,7 @@ namespace Engine::Match::System
         if (std::filesystem::file_size(film) > k_MaxFilmSize) throw std::runtime_error(Describe(film) + " is bigger than what Reach opens");
 
         // A film that is already there is opened as it is, unless MCC would delete it first.
-        const bool isInMovie{ std::filesystem::equivalent(film.parent_path(), folders.Movie) };
+        const bool isInMovie{ isListed && std::filesystem::equivalent(film.parent_path(), folders.Movie) };
         const std::string ownName{ isInMovie ? Describe(film.filename()) : std::string{} };
         const std::array keep{ ownName, std::string{ playing } };
         this->RemoveCopies(folders, keep);
@@ -215,10 +216,18 @@ namespace Engine::Match::System
         std::error_code error{};
         if (std::filesystem::is_regular_file(film, error)) return film;
 
-        const auto backup{ m_Backups.find(ToLower(film.filename().wstring())) };
-        const bool isBackup{ backup != m_Backups.end() && std::filesystem::equivalent(film.parent_path(), folders.Movie, error)
-            && std::filesystem::is_regular_file(backup->second, error) };
-        return isBackup ? backup->second : path{};
+        const bool wasInAutosave{ std::filesystem::equivalent(film.parent_path(), folders.Autosave, error) };
+        if (!wasInAutosave && !std::filesystem::equivalent(film.parent_path(), folders.Movie, error)) return {};
+
+        const path moved{ folders.Movie / (film.stem().wstring() + path{ k_FilmExtension }.wstring()) };
+        if (wasInAutosave && std::filesystem::is_regular_file(moved, error)) return moved;
+
+        for (const path& name : { film.filename(), moved.filename() })
+        {
+            const auto backup{ m_Backups.find(ToLower(name.wstring())) };
+            if (backup != m_Backups.end() && std::filesystem::is_regular_file(backup->second, error)) return backup->second;
+        }
+        return {};
     }
 
     auto FilmFolderService::KeepFilm(const FilmFolders& folders, const path& film) -> void

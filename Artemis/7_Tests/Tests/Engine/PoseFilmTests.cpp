@@ -2,6 +2,7 @@
 
 import Common.Engine.Type;
 import Common.Tag.Type;
+import Blam.Layout.Object.Type;
 import Blam.Layout.Pose.Type;
 import Blam.Layout.Pose.System;
 import Blam.Layout.Snapshot.Type;
@@ -26,11 +27,16 @@ namespace
     using Blam::Layout::Pose::Type::PoseWriterState;
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Snapshot::Type::Snapshot;
+    using Blam::Runtime::Object::Type::Crate::Crate;
+    using Blam::Runtime::Object::Type::Projectile::Projectile;
     using Blam::Runtime::Object::Type::Vehicle::Vehicle;
+    using Blam::Runtime::Object::Type::Weapon::Weapon;
     using Tests::Support::FilmPass::FilmOutcome;
     using Tests::Support::FilmPass::RunFilmPass;
     using Tests::Support::Pipeline::Chain;
 
+    using Blam::Layout::Object::Type::Constant::k_PutAwayWeapon;
+    using Blam::Layout::Object::Type::Constant::k_WeaponStateOffset;
     using Common::Engine::Type::k_NoHandle;
 
     constexpr std::uint32_t k_MatchId{ 7 };
@@ -125,7 +131,10 @@ namespace
 
                 ++m_Loose;
                 if (std::holds_alternative<Vehicle>(object.Specific)) ++m_Vehicles;
-                if (!found.contains(handle)) this->Fail(film.GameTick, handle, "can move and is not there");
+                if (std::holds_alternative<Projectile>(object.Specific)) ++m_Projectiles;
+                const auto pose{ found.find(handle) };
+                if (pose == found.end()) this->Fail(film.GameTick, handle, "can move and is not there");
+                else if (std::holds_alternative<Weapon>(object.Specific)) this->CheckPutAway(film.GameTick, *pose->second);
             }
 
             if (m_Written.size() == k_MostWritten) return;
@@ -172,11 +181,25 @@ namespace
         std::size_t m_MostRiders{};
         std::size_t m_Loose{};
         std::size_t m_Vehicles{};
+        std::size_t m_Projectiles{};
         std::size_t m_WithoutBones{};
         std::size_t m_Failures{};
         std::string m_FirstFailure{};
 
+        // The weapons put away because their biped is in a vehicle, by frame.
+        std::size_t m_PutAway{};
+
     private:
+        // A weapon is hidden when, and only when, the engine says that it is put away. Then nothing holds it.
+        auto CheckPutAway(std::uint32_t tick, const PoseObject& weapon) -> void
+        {
+            const auto* raw{ m_Snapshot->RawObjects.Find(weapon.Handle) };
+            const bool isPutAway{ raw != nullptr && raw->Read<std::uint8_t>(k_WeaponStateOffset) == k_PutAwayWeapon };
+            if (isPutAway != weapon.IsHidden) this->Fail(tick, weapon.Handle, "is hidden and in use, or put away and drawn");
+            if (isPutAway && weapon.ParentHandle != k_NoHandle) this->Fail(tick, weapon.Handle, "is put away and somebody holds it");
+            if (isPutAway) ++m_PutAway;
+        }
+
         auto Fail(std::uint32_t tick, std::uint32_t handle, std::string_view what) -> void
         {
             if (m_Failures++ == 0) m_FirstFailure = std::format("tick {}: {:08X} {}", tick, handle, what);
@@ -192,8 +215,8 @@ namespace
     {
         const FilmOutcome outcome{ RunFilmPass(film, false, [&](const Chain& chain, std::size_t) { check.After(chain); },
             [&](const Chain&, const Snapshot& snapshot, std::size_t) { check.m_Snapshot = &snapshot; return std::function<void()>{}; }, everyRecords) };
-        std::cout << std::format("[  GPOSE   ] {}: {} frames, {} loose, {} vehicles, {} without bones, {} seated, {} gunners, {} vehicles shared, {} players at most in one\n",
-            film, check.m_Frames, check.m_Loose, check.m_Vehicles, check.m_WithoutBones, check.m_Seated, check.m_Gunners, check.m_Shared, check.m_MostRiders);
+        std::cout << std::format("[  GPOSE   ] {}: {} frames, {} loose, {} vehicles, {} projectiles, {} without bones, {} seated, {} gunners, {} vehicles shared, {} players at most in one\n",
+            film, check.m_Frames, check.m_Loose, check.m_Vehicles, check.m_Projectiles, check.m_WithoutBones, check.m_Seated, check.m_Gunners, check.m_Shared, check.m_MostRiders);
         return outcome;
     }
 }
@@ -209,11 +232,50 @@ TEST(PoseFilmTests, AFilmHasOnceEverythingThatCanMoveInCgb)
     EXPECT_GT(check.m_Frames, 500u);
     EXPECT_EQ(check.m_NotSamples, 0u);
     EXPECT_GT(check.m_Seated, 100u);
+    EXPECT_GT(check.m_PutAway, 100u);
+    EXPECT_GT(check.m_Projectiles, 100u);
     EXPECT_GT(check.m_Vehicles, 10 * check.m_Frames);
     EXPECT_GT(check.m_Loose, 50 * check.m_Frames);
     EXPECT_EQ(check.ReadBack(), check.m_Frames);
     std::cout << std::format("[  GPOSE   ] {} raw bytes, {} decoded, {:.2f} each\n", check.m_RawBytes, check.m_DecodedBytes,
         static_cast<double>(check.m_DecodedBytes) / static_cast<double>((std::max)(check.m_RawBytes, std::uint64_t{ 1 })));
+}
+
+// What is left of a destroyed vehicle are crates of the engine, without a place in the map variant. The recording has two vehicles
+// destroyed at 2980 and 2992: when the second one is, the engine deletes the six crates of the first and makes six again.
+TEST(PoseFilmTests, TheRemainsOfADestroyedVehicleAreInAFilm)
+{
+    constexpr std::uint32_t k_Before{ 2979 };
+    constexpr std::uint32_t k_After{ 3000 };
+
+    std::unordered_set<std::uint32_t> before{};
+    std::unordered_set<std::uint32_t> remains{};
+    std::size_t missing{ 0 };
+    const Snapshot* current{ nullptr };
+    const FilmOutcome outcome{ RunFilmPass("cgb_displace_1min", false, [&](const Chain& chain, std::size_t) {
+        const auto objects{ chain.m_Tables.m_ObjectStore.Acquire() };
+        const auto players{ chain.m_Tables.m_PlayerStore.Acquire() };
+        const auto game{ chain.m_Tables.m_GameStore.Acquire() };
+        if (!objects || !players || !game || current == nullptr || game->EngineTick > k_After + k_EveryRecords) return;
+
+        const bool isBefore{ game->EngineTick <= k_Before };
+        if (!isBefore && game->EngineTick < k_After) return;
+
+        const PoseFrame frame{ Blam::Runtime::Pose::System::BuildPoseFrame(*current, *objects, chain.m_Tables.m_BoneMatricesStore, *players, *game, k_MatchId, k_MapId, true) };
+        for (const auto& [handle, object] : *objects)
+        {
+            if (!std::holds_alternative<Crate>(object.Specific)) continue;
+
+            if (isBefore) before.insert(handle);
+            else if (!before.contains(handle) && remains.insert(handle).second && std::ranges::none_of(frame.Objects, [&](const PoseObject& pose) {
+                return pose.Handle == handle && pose.Role == PoseRole::World; })) ++missing;
+        }
+    }, [&](const Chain&, const Snapshot& snapshot, std::size_t) { current = &snapshot; return std::function<void()>{}; }, k_EveryRecords) };
+    if (!outcome.Skip.empty()) GTEST_SKIP() << outcome.Skip;
+    ASSERT_TRUE(outcome.Error.empty()) << outcome.Error;
+
+    EXPECT_EQ(remains.size(), 6u);
+    EXPECT_EQ(missing, 0u);
 }
 
 // The powerups come in the frames of a film while they are on the map and not once picked up: the map of a film leaves them out. The recording has the pickups

@@ -6,6 +6,7 @@ export import :LobbyOpen;
 export import :FilmOpen;
 export import :FilmFolder;
 export import :FilmQueue;
+export import :FilmStall;
 
 import Engine.Base.MapVariant.Type;
 import std;
