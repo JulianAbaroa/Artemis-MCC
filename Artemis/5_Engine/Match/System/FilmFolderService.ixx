@@ -33,12 +33,13 @@ export namespace Engine::Match::System
         static auto FindFolders(const path& appData) -> std::optional<FilmFolders>;
 
         // Leaves the film in the Movie folder and every film of the user in danger with a copy.
-        // return: The name of the file in the Movie folder, or why the Theater must not be opened.
-        auto Prepare(const FilmFolders& folders, const path& film) const -> std::expected<std::string, std::string>;
+        // param playing: Name of the copy MCC has open, which stays. Empty if there is none.
+        // return: The name of the file in the Movie folder, or why the Theater must not be opened. Then the copy is not left there.
+        auto Prepare(const FilmFolders& folders, const path& film, std::string_view playing = {}) const -> std::expected<std::string, std::string>;
 
         // Deletes the copies Artemis made in the Movie folder. One that is in use stays for the next time.
-        // param keep: Name of a copy that stays, or empty.
-        auto RemoveCopies(const FilmFolders& folders, std::string_view keep) const -> void;
+        // param keep: Names of the copies that stay.
+        auto RemoveCopies(const FilmFolders& folders, std::span<const std::string> keep) const -> void;
 
         // return: The files that are not among the newest ones, by the date of writing or by the one of creation: what MCC reads is not known for sure.
         // param count: How many of the newest are safe.
@@ -51,7 +52,7 @@ export namespace Engine::Match::System
         Log& m_Log;
 
         // They throw when the disk fails, so nothing goes on with half of the work done.
-        auto PrepareFilm(const FilmFolders& folders, const path& film) const -> std::string;
+        auto PrepareFilm(const FilmFolders& folders, const path& film, std::string_view playing) const -> std::string;
         auto CopyFilm(const FilmFolders& folders, const path& film) const -> std::string;
         auto KeepFilms(const FilmFolders& folders) const -> void;
         auto KeepFilm(const FilmFolders& folders, const path& film) const -> void;

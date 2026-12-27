@@ -40,7 +40,10 @@ namespace Mod::Thread::System
         else
         {
             m_Recorder.Configure(Mod::Match::Type::MatchRecorderOptions{ .Directory = std::filesystem::path{ appData } / k_MatchesFolderName,
-                .Pid = static_cast<std::uint32_t>(::GetCurrentProcessId()) });
+                .Pid = static_cast<std::uint32_t>(::GetCurrentProcessId()),
+                .OnSaved = [&store = m_Match.m_FilmQueueStore](const std::filesystem::path& file, bool isComplete) {
+                    store.AddSavedMatch({ .File = file, .IsComplete = isComplete });
+                } });
         }
 
         while (lifecycle.IsRunning())

@@ -28,7 +28,7 @@ namespace Mod::Thread::System
             // A failure of the disk must not take the game down.
             try
             {
-                m_Match.m_FilmQueueService.Update();
+                m_Match.m_FilmQueueService.Update(std::chrono::steady_clock::now());
             }
             catch (const std::exception& exception)
             {

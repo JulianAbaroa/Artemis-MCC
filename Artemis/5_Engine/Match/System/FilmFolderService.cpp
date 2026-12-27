@@ -114,14 +114,14 @@ namespace Engine::Match::System
         return result;
     }
 
-    auto FilmFolderService::Prepare(const FilmFolders& folders, const path& film) const -> std::expected<std::string, std::string>
+    auto FilmFolderService::Prepare(const FilmFolders& folders, const path& film, std::string_view playing) const -> std::expected<std::string, std::string>
     {
         try
         {
             if (!film.is_absolute() || !std::filesystem::is_regular_file(film)) return std::unexpected("there is no film " + Describe(film));
 
             // With the letters the disk has, so a name can be compared.
-            return this->PrepareFilm(folders, std::filesystem::canonical(film));
+            return this->PrepareFilm(folders, std::filesystem::canonical(film), playing);
         }
         catch (const std::exception& exception)
         {
@@ -129,7 +129,7 @@ namespace Engine::Match::System
         }
     }
 
-    auto FilmFolderService::PrepareFilm(const FilmFolders& folders, const path& film) const -> std::string
+    auto FilmFolderService::PrepareFilm(const FilmFolders& folders, const path& film, std::string_view playing) const -> std::string
     {
         if (!HasExtension(film, k_FilmExtension)) throw std::runtime_error(Describe(film) + " is not a .mov file");
         if (!std::filesystem::is_directory(folders.Movie)) throw std::runtime_error("MCC has no folder of films (" + Describe(folders.Movie) + ")");
@@ -142,15 +142,25 @@ namespace Engine::Match::System
         // A film that is already there is opened as it is, unless MCC would delete it first.
         const bool isInMovie{ std::filesystem::equivalent(film.parent_path(), folders.Movie) };
         const std::string ownName{ isInMovie ? Describe(film.filename()) : std::string{} };
-        this->RemoveCopies(folders, ownName);
+        const std::array keep{ ownName, std::string{ playing } };
+        this->RemoveCopies(folders, keep);
 
         std::string name{ ownName };
         const auto inDanger{ FilmFolderService::FindInDanger(FilmFolderService::ListFilms(folders), k_SafeFilmCount) };
         const auto isFilm{ [&](const path& file) { return std::filesystem::equivalent(file, film); } };
         if (!isInMovie || ownName.contains('?') || std::ranges::any_of(inDanger, isFilm)) name = this->CopyFilm(folders, film);
 
-        // With the copy in its place, which may push one more out.
-        this->KeepFilms(folders);
+        try
+        {
+            // With the copy in its place, which may push one more out.
+            this->KeepFilms(folders);
+        }
+        catch (const std::exception&)
+        {
+            // MCC may open the Theater without Artemis: the copy must not push out a film that has none.
+            this->RemoveCopies(folders, keep);
+            throw;
+        }
         return name;
     }
 
@@ -212,14 +222,14 @@ namespace Engine::Match::System
         throw std::runtime_error("there is no free name to keep " + Describe(film));
     }
 
-    auto FilmFolderService::RemoveCopies(const FilmFolders& folders, std::string_view keep) const -> void
+    auto FilmFolderService::RemoveCopies(const FilmFolders& folders, std::span<const std::string> keep) const -> void
     {
         std::vector<FilmCopy> copies{ FilmFolderService::ReadCopies(folders) };
         if (copies.empty()) return;
 
         const std::size_t count{ copies.size() };
         std::erase_if(copies, [&](const FilmCopy& copy) {
-            if (copy.Name == keep) return false;
+            if (std::ranges::contains(keep, copy.Name)) return false;
 
             const path file{ folders.Movie / copy.Name };
             std::error_code error{};

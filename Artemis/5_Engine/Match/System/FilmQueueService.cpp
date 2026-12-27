@@ -6,59 +6,249 @@ import std;
 
 namespace
 {
-    using Engine::Match::Type::FilmQueue::FilmJob;
-    using Engine::Match::Type::FilmQueue::FilmQueueStatus;
+    using Engine::Match::Type::FilmQueue::SavedMatch;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenStatus;
     using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
+
+    using Engine::Match::Type::FilmProbe::k_FilmGameMode;
+    using Engine::Match::Type::FilmProbe::k_InGameLoaderPhase;
+    using Engine::Match::Type::FilmQueue::k_MaxFilmLimit;
+
+    using std::chrono::seconds;
+    using std::chrono::steady_clock;
+
+    // How long the .gmatch has to be closed after the film is gone from the game.
+    constexpr seconds k_SaveTimeout{ 10 };
+
+    // How long the frame of a film may stay the same. At its end the .gmatch is closed in about a second.
+    constexpr seconds k_StillTimeout{ 60 };
+
+    // Frames, one second at x1, up to which a film that MCC closes counts as closed at its start.
+    constexpr std::int32_t k_FirstFrames{ 60 };
+
+    constexpr std::string_view k_OpenWord{ "open" };
+    constexpr std::string_view k_QueueWord{ "queue" };
 }
 
 namespace Engine::Match::System
 {
-    auto FilmQueueService::SetFolders(FilmFolders folders) -> void
+    auto FilmQueueService::SetWorld(FilmFolders folders, std::function<FilmSight()> lookAtFilm) -> void
     {
         m_Folders = std::move(folders);
+        m_LookAtFilm = std::move(lookAtFilm);
     }
 
-    auto FilmQueueService::Update() -> void
+    auto FilmQueueService::ParseRequest(std::span<const std::string> lines) -> std::optional<FilmQueueRequest>
+    {
+        if (lines.size() < 3 || lines[0].contains(' ')) return std::nullopt;
+
+        FilmQueueRequest request{ .Id = lines[0] };
+
+        if (lines[1] != k_OpenWord)
+        {
+            std::istringstream input{ lines[1] };
+            std::string word{};
+            std::int64_t limit{ 0 };
+            if (!(input >> word >> request.Speed >> limit) || word != k_QueueWord || !(input >> std::ws).eof()) return std::nullopt;
+            if (!(request.Speed >= 0.0f) || limit < 1 || limit > k_MaxFilmLimit.count()) return std::nullopt;
+
+            request.IsRecording = true;
+            request.Limit = seconds{ limit };
+        }
+        else if (lines.size() != 3) return std::nullopt;
+
+        for (const std::string& line : lines.subspan(2)) request.Films.emplace_back(std::u8string{ line.begin(), line.end() });
+        return request;
+    }
+
+    auto FilmQueueService::Update(steady_clock::time_point now) -> void
     {
         const FilmQueueStatus status{ m_FilmQueueStore.GetStatus() };
         if (!status.IsWorking) return;
 
-        const FilmJob& job{ status.Jobs.front() };
+        const FilmQueueRequest request{ m_FilmQueueStore.GetRequest() };
 
-        if (job.State != FilmJobState::Opening)
+        if (m_Progress.Number != status.Number)
         {
-            this->Prepare(status.Id, job.Film);
+            m_Progress = FilmQueueProgress{ .Number = status.Number };
+            if (request.Speed > 0.0f)
+            {
+                m_Progress.SpeedBefore = m_FilmSpeedStore.GetRequestedSpeed();
+                m_FilmSpeedStore.SetRequestedSpeed(request.Speed);
+                // The store has its own limits.
+                m_Progress.Speed = m_FilmSpeedStore.GetRequestedSpeed();
+            }
+        }
+
+        switch (status.Jobs[status.Current].State)
+        {
+        case FilmJobState::Opening: return this->FollowOpening(status, request, now);
+        case FilmJobState::Playing: return this->FollowFilm(status, request, now);
+        case FilmJobState::Leaving: return this->FollowLeaving(status);
+        default: return this->Start(status, request);
+        }
+    }
+
+    auto FilmQueueService::Start(const FilmQueueStatus& status, const FilmQueueRequest& request) -> void
+    {
+        if (status.IsCancelled) return this->Conclude(FilmJobState::Cancelled, "Cancelled.");
+
+        auto name{ std::exchange(m_Progress.NextName, std::nullopt) };
+        if (std::string problem{ this->FindProblem(request) }; !problem.empty()) return this->Conclude(FilmJobState::Failed, problem);
+
+        if (!name)
+        {
+            m_FilmQueueStore.SetProgress(FilmJobState::Preparing, "Copying the film to the folder of MCC.");
+            name = m_FilmFolderService.Prepare(*m_Folders, status.Jobs[status.Current].Film);
+        }
+
+        if (!*name) return this->Conclude(FilmJobState::Failed, std::format("The film was not opened: {}.", name->error()));
+
+        // What was closed before is of another film.
+        m_FilmQueueStore.TakeSavedMatch();
+        m_Progress.Name = name->value();
+        if (!m_FilmOpenStore.Request(status.Id, LobbyOpenTarget::Film, m_Progress.Name)) return this->Conclude(FilmJobState::Failed, "Another film is being opened.");
+        m_FilmQueueStore.SetProgress(FilmJobState::Opening, "Waiting for MCC.");
+    }
+
+    auto FilmQueueService::FindProblem(const FilmQueueRequest& request) -> std::string
+    {
+        // Another request may open the Theater, which deletes films, while they are being looked at.
+        if (m_LobbyOpenStore.IsWorking() || m_FilmOpenStore.IsWorking()) return "Another request to open the lobby is being served.";
+        if (m_LookAtFilm().LoaderPhase != 0) return "A game is running.";
+        if (request.IsRecording && !m_SettingsStore.IsMatchRecordingActive(true)) return "The recording of the .gmatch is off (Workbench, Settings).";
+
+        if (!m_Folders) m_Folders = FilmFolderService::FindFolders(m_SettingsStore.GetAppDataDirectory());
+        return m_Folders ? std::string{} : std::string{ "There is no Artemis folder to keep the films of the user (useAppData=1 in config.ini)." };
+    }
+
+    auto FilmQueueService::FollowOpening(const FilmQueueStatus& status, const FilmQueueRequest& request, steady_clock::time_point now) -> void
+    {
+        const LobbyOpenStatus open{ m_FilmOpenStore.GetStatus() };
+
+        if (open.State == LobbyOpenState::Failed)
+        {
+            const FilmJobState result{ open.Problem == LobbyOpenProblem::NotListed ? FilmJobState::NotListed
+                : open.Problem == LobbyOpenProblem::Closed ? FilmJobState::Closed : FilmJobState::Failed };
+            return this->Finish(status, result, open.Message);
+        }
+
+        if (open.State != LobbyOpenState::Ready)
+        {
+            m_FilmQueueStore.SetProgress(FilmJobState::Opening, open.Message);
+            return;
+        }
+
+        if (!request.IsRecording) return this->Conclude(FilmJobState::Playing, open.Message);
+
+        m_Progress.StartTime = now;
+        m_Progress.Frame = 0;
+        m_Progress.FrameTime = now;
+        m_Progress.GoneSince.reset();
+        m_FilmQueueStore.SetProgress(FilmJobState::Playing, "Playing the film.");
+    }
+
+    auto FilmQueueService::FollowFilm(const FilmQueueStatus& status, const FilmQueueRequest& request, steady_clock::time_point now) -> void
+    {
+        const FilmSight sight{ m_LookAtFilm() };
+        const bool isInGame{ sight.LoaderPhase == k_InGameLoaderPhase && sight.GameMode == k_FilmGameMode };
+
+        if (isInGame && sight.Frame && *sight.Frame != m_Progress.Frame)
+        {
+            m_Progress.Frame = *sight.Frame;
+            m_Progress.FrameTime = now;
+        }
+
+        if (const std::optional<SavedMatch> match{ m_FilmQueueStore.TakeSavedMatch() })
+        {
+            m_FilmQueueStore.SetMatch(match->File);
+            if (match->IsComplete) return this->Finish(status, FilmJobState::Saved, "Its .gmatch is whole.");
+
+            return this->Finish(status, m_Progress.Frame <= k_FirstFrames ? FilmJobState::Closed : FilmJobState::Failed,
+                std::format("The film ended at frame {}, before its end (code {}).", m_Progress.Frame, sight.EndCode));
+        }
+
+        if (isInGame) m_Progress.GoneSince.reset();
+        else if (!m_Progress.GoneSince) m_Progress.GoneSince = now;
+
+        if (m_Progress.GoneSince && now - *m_Progress.GoneSince >= k_SaveTimeout)
+        {
+            return this->Finish(status, m_Progress.Frame <= k_FirstFrames ? FilmJobState::Closed : FilmJobState::Failed,
+                std::format("MCC closed the film at frame {} and there is no .gmatch (code {}).", m_Progress.Frame, sight.EndCode));
+        }
+
+        if (status.IsCancelled) return this->Finish(status, FilmJobState::Cancelled, "Cancelled.");
+
+        if (now - m_Progress.StartTime >= request.Limit)
+        {
+            return this->Finish(status, FilmJobState::Failed, std::format("The film did not end in {} s, it was at frame {}.", request.Limit.count(), m_Progress.Frame));
+        }
+
+        if (now - m_Progress.FrameTime >= k_StillTimeout)
+        {
+            return this->Finish(status, FilmJobState::Failed, std::format("The film stopped at frame {} and its .gmatch was not closed.", m_Progress.Frame));
+        }
+    }
+
+    auto FilmQueueService::Finish(const FilmQueueStatus& status, FilmJobState result, std::string message) -> void
+    {
+        if (m_LookAtFilm().LoaderPhase == 0) return this->Conclude(result, message);
+
+        m_Progress.Result = result;
+        m_Progress.Message = std::move(message);
+        m_Progress.IsLeaveAsked = false;
+
+        if (!status.IsCancelled && status.Current + 1 < status.Jobs.size() && m_Folders)
+        {
+            m_FilmQueueStore.SetProgress(FilmJobState::Leaving, "Copying the next film to the folder of MCC.");
+            m_Progress.NextName = m_FilmFolderService.Prepare(*m_Folders, status.Jobs[status.Current + 1].Film, m_Progress.Name);
+        }
+
+        m_FilmQueueStore.SetProgress(FilmJobState::Leaving, "Leaving the film.");
+    }
+
+    auto FilmQueueService::FollowLeaving(const FilmQueueStatus& status) -> void
+    {
+        // The .gmatch of a film that is cut is closed while MCC leaves.
+        if (const std::optional<SavedMatch> match{ m_FilmQueueStore.TakeSavedMatch() }; match && status.Jobs[status.Current].Match.empty())
+        {
+            m_FilmQueueStore.SetMatch(match->File);
+        }
+
+        if (!m_Progress.IsLeaveAsked)
+        {
+            m_Progress.IsLeaveAsked = m_FilmOpenStore.Request(status.Id, LobbyOpenTarget::LeaveFilm);
             return;
         }
 
         const LobbyOpenStatus open{ m_FilmOpenStore.GetStatus() };
-        if (open.State == LobbyOpenState::Ready) m_FilmQueueStore.SetProgress(FilmJobState::Playing, open.Message);
-        else if (open.State == LobbyOpenState::Failed) m_FilmQueueStore.SetProgress(FilmJobState::Failed, open.Message);
-        else m_FilmQueueStore.SetProgress(FilmJobState::Opening, open.Message);
+        if (open.State == LobbyOpenState::Ready) this->Conclude(m_Progress.Result, m_Progress.Message);
+        else if (open.State == LobbyOpenState::Failed) this->Conclude(m_Progress.Result, std::format("{} {}", m_Progress.Message, open.Message));
     }
 
-    auto FilmQueueService::Prepare(const std::string& id, const std::filesystem::path& film) -> void
+    auto FilmQueueService::Conclude(FilmJobState result, const std::string& message) -> void
     {
-        // Another request may open the Theater, which deletes films, while they are being looked at.
-        if (m_LobbyOpenStore.IsWorking() || m_FilmOpenStore.IsWorking()) return this->Fail("Another request to open the lobby is being served.");
+        const FilmQueueStatus status{ m_FilmQueueStore.GetStatus() };
+        const std::string text{ std::format("Film {} of {}: {}", status.Current + 1, status.Jobs.size(), message) };
+        if (result == FilmJobState::Saved || result == FilmJobState::Playing) m_Log.Message("[FilmQueueService] INFO: {}", text);
+        else m_Log.Message("[FilmQueueService] WARNING: {}", text);
 
-        m_FilmQueueStore.SetProgress(FilmJobState::Preparing, "Copying the film to the folder of MCC.");
-
-        if (!m_Folders) m_Folders = FilmFolderService::FindFolders(m_SettingsStore.GetAppDataDirectory());
-        if (!m_Folders) return this->Fail("There is no Artemis folder to keep the films of the user (useAppData=1 in config.ini).");
-
-        const auto name{ m_FilmFolderService.Prepare(*m_Folders, film) };
-        if (!name) return this->Fail(std::format("The film was not opened: {}.", name.error()));
-
-        if (!m_FilmOpenStore.Request(id, LobbyOpenTarget::Film, *name)) return this->Fail("Another film is being opened.");
-        m_FilmQueueStore.SetProgress(FilmJobState::Opening, "Waiting for MCC.");
+        m_FilmQueueStore.SetProgress(result, message);
+        m_FilmQueueStore.Advance();
+        if (!m_FilmQueueStore.IsWorking()) this->EndQueue();
     }
 
-    auto FilmQueueService::Fail(std::string message) -> void
+    auto FilmQueueService::EndQueue() -> void
     {
-        m_Log.Message("[FilmQueueService] WARNING: {}", message);
-        m_FilmQueueStore.SetProgress(FilmJobState::Failed, std::move(message));
+        // Unless the user chose another speed meanwhile.
+        if (m_Progress.SpeedBefore && m_FilmSpeedStore.GetRequestedSpeed() == m_Progress.Speed)
+        {
+            m_FilmSpeedStore.SetRequestedSpeed(*m_Progress.SpeedBefore);
+        }
+
+        // Out of the way of the films of the user, unless one is playing.
+        if (m_Folders && m_LookAtFilm().LoaderPhase == 0) m_FilmFolderService.RemoveCopies(*m_Folders, {});
     }
 }

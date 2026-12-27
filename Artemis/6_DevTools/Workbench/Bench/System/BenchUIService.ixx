@@ -143,6 +143,11 @@ export namespace DevTools::Workbench::Bench::System
         LobbyOpenStore& m_LobbyOpenStore;
         FilmQueueStore& m_FilmQueueStore;
         FilmSpeedStore& m_FilmSpeedStore;
+
+        // What the user writes in DrawFilmQueue: a path per line, and the minutes each film has. UI only.
+        std::array<char, 32768> m_FilmPaths{};
+        int m_FilmMinutes{ 60 };
+
         // When the bench started. A request to open the lobby or a film older than it was for another MCC.
         std::filesystem::file_time_type m_StartTime{};
         // Held from the start of a match to the end of its tools, so the pipeline runs every tick during the match (Q101).
@@ -213,14 +218,17 @@ export namespace DevTools::Workbench::Bench::System
         // finds. A request for another scenario, or one that does not read, is dropped with a WARNING. A request that applies sets IsCancelled.
         auto TakeCancel(BenchRun& run) -> void;
 
-        // Looks for the requests of Tools/game.py to open the custom games lobby or a film of the Theater (BOT4), at most twice a second. They are the
-        // only thing that asks for it: MCC opened by hand is never navigated.
+        // Looks for the requests of Tools/game.py to open the custom games lobby or films of the Theater, or to cancel these (BOT4), at most twice a second.
+        // Only they and the button of DrawFilmQueue ask for it: MCC opened by hand is never navigated.
         auto TakeOpenRequests(BenchRun& run) -> void;
 
         // Takes one of those requests and deletes its file. Dropped with a WARNING while a scenario runs or a film is being opened, or if it was written
         // before the bench started.
         // return: The lines of the file, the first one the id of the request. Empty if there is nothing to serve.
-        auto TakeOpenRequest(const BenchRun& run, std::string_view fileName, std::size_t lineCount) -> std::vector<std::string>;
+        auto TakeOpenRequest(const BenchRun& run, std::string_view fileName) -> std::vector<std::string>;
+
+        // Draws the films the user wants to record one after the other, and how the last ones went (BOT4). It works without the bench too.
+        auto DrawFilmQueue() -> void;
 
         // Marks the matches not played yet with the end "cancelled" (result ok, no checks) and moves past the last one.
         auto CancelRemaining(BenchRun& run) -> void;

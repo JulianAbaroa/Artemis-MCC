@@ -7,24 +7,40 @@ import std;
 namespace
 {
     using Engine::Match::Type::FilmQueue::FilmJob;
+
+    using Engine::Match::Type::FilmQueue::k_MaxQueueFilms;
 }
 
 namespace Engine::Match::State
 {
-    auto FilmQueueStore::Request(std::string id, std::filesystem::path film) -> bool
+    auto FilmQueueStore::Request(FilmQueueRequest request) -> bool
     {
         const std::scoped_lock lock{ m_Mutex };
-        if (m_Status.IsWorking) return false;
+        if (m_Status.IsWorking || request.Films.empty() || request.Films.size() > k_MaxQueueFilms) return false;
 
-        m_Status = FilmQueueStatus{ .Id = std::move(id), .IsWorking = true };
-        m_Status.Jobs.push_back(FilmJob{ .Film = std::move(film) });
+        m_Status = FilmQueueStatus{ .Number = m_Status.Number + 1, .Id = request.Id, .IsWorking = true };
+        for (const auto& film : request.Films) m_Status.Jobs.push_back(FilmJob{ .Film = film });
+        m_Request = std::move(request);
+        m_SavedMatch.reset();
         return true;
+    }
+
+    auto FilmQueueStore::Cancel() -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (m_Status.IsWorking) m_Status.IsCancelled = true;
     }
 
     auto FilmQueueStore::IsWorking() const -> bool
     {
         const std::scoped_lock lock{ m_Mutex };
         return m_Status.IsWorking;
+    }
+
+    auto FilmQueueStore::GetRequest() const -> FilmQueueRequest
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        return m_Request;
     }
 
     auto FilmQueueStore::GetStatus() const -> FilmQueueStatus
@@ -38,12 +54,47 @@ namespace Engine::Match::State
         const std::scoped_lock lock{ m_Mutex };
         if (!m_Status.IsWorking) return false;
 
-        FilmJob& job{ m_Status.Jobs.front() };
+        FilmJob& job{ m_Status.Jobs[m_Status.Current] };
         if (job.State == state && job.Message == message) return false;
 
         job.State = state;
         job.Message = std::move(message);
-        m_Status.IsWorking = state != FilmJobState::Playing && state != FilmJobState::Failed;
         return true;
+    }
+
+    auto FilmQueueStore::SetMatch(std::filesystem::path file) -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (m_Status.IsWorking) m_Status.Jobs[m_Status.Current].Match = std::move(file);
+    }
+
+    auto FilmQueueStore::Advance() -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (!m_Status.IsWorking) return;
+
+        if (!m_Status.IsCancelled && m_Status.Current + 1 < m_Status.Jobs.size())
+        {
+            ++m_Status.Current;
+            return;
+        }
+
+        for (FilmJob& job : m_Status.Jobs)
+        {
+            if (job.State == FilmJobState::Waiting) job.State = FilmJobState::Cancelled;
+        }
+        m_Status.IsWorking = false;
+    }
+
+    auto FilmQueueStore::AddSavedMatch(SavedMatch match) -> void
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        if (m_Status.IsWorking) m_SavedMatch = std::move(match);
+    }
+
+    auto FilmQueueStore::TakeSavedMatch() -> std::optional<SavedMatch>
+    {
+        const std::scoped_lock lock{ m_Mutex };
+        return std::exchange(m_SavedMatch, std::nullopt);
     }
 }
