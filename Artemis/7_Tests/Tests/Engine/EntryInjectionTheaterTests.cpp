@@ -522,6 +522,74 @@ TEST(EntryInjectionTheater, ARenderStateThatIsNotWholeInsideThePoolIsNotTouched)
     EXPECT_TRUE(EntryInjectionService::BoundRenderState({}, 0).empty());
 }
 
+TEST(EntryInjectionTheater, TheDatumOfAGhostOfAFilmMovesForTheLightAndTheRestOfItStays)
+{
+    // The values of the datum of a warthog at rest: the bit 10 of the second flags, a Havok component and no velocity.
+    std::vector<std::uint8_t> datum(0x200, 0x11);
+    const std::uint32_t resting{ 0x00000405 };
+    const std::uint32_t component{ 0xE35001E8 };
+    const std::array<float, 3> still{};
+    std::memcpy(datum.data() + ObjeOffset::k_ObjectFlags2, &resting, sizeof(resting));
+    std::memcpy(datum.data() + ObjeOffset::k_HavokComponentHandle, &component, sizeof(component));
+    std::memcpy(datum.data() + ObjeOffset::k_LinearVelocity, still.data(), sizeof(still));
+
+    std::vector<std::uint8_t> expected{ datum };
+    const std::uint32_t moving{ 0x00000005 };
+    const std::uint32_t none{ 0xFFFFFFFF };
+    const std::array<float, 3> velocity{ 0.0f, 0.0f, -0.06f };
+    std::memcpy(expected.data() + ObjeOffset::k_ObjectFlags2, &moving, sizeof(moving));
+    std::memcpy(expected.data() + ObjeOffset::k_HavokComponentHandle, &none, sizeof(none));
+    std::memcpy(expected.data() + ObjeOffset::k_LinearVelocity, velocity.data(), sizeof(velocity));
+    // And no light baked for the place of the object it was copied from.
+    std::memcpy(expected.data() + 0x19C, &none, sizeof(none));
+    std::memcpy(expected.data() + 0x1A0, &none, sizeof(none));
+    EntryInjectionService::WriteLightMovement(datum);
+    EXPECT_EQ(datum, expected);
+
+    std::vector<std::uint8_t> cut(0x1A0, 0x11);
+    const std::vector<std::uint8_t> before{ cut };
+    EntryInjectionService::WriteLightMovement(cut);
+    EXPECT_EQ(cut, before);
+}
+
+TEST(EntryInjectionTheater, TheLightOfASlotIsStaleWithAnotherObjectOrFarFromWhereItWas)
+{
+    const PreparedSlotKey key{ .DefinitionTag = 7, .Root = { .X = 10.0f, .Y = 20.0f, .Z = 5.0f } };
+    const PreparedSlot before{ .Key = key, .Frame = 3 };
+    EXPECT_FALSE(EntryInjectionService::IsLightStale(before, key));
+    EXPECT_FALSE(EntryInjectionService::IsLightStale(PreparedSlot{}, key));
+
+    // A step of a vehicle goes from one light to the other, a jump does not.
+    EXPECT_FALSE(EntryInjectionService::IsLightStale(before, PreparedSlotKey{ .DefinitionTag = 7, .Root = { .X = 11.0f, .Y = 20.0f, .Z = 5.0f } }));
+    EXPECT_TRUE(EntryInjectionService::IsLightStale(before, PreparedSlotKey{ .DefinitionTag = 7, .Root = { .X = 10.0f, .Y = 24.0f, .Z = 5.0f } }));
+    EXPECT_TRUE(EntryInjectionService::IsLightStale(before, PreparedSlotKey{ .DefinitionTag = 8, .Root = key.Root }));
+}
+
+TEST(EntryInjectionTheater, TwoEqualObjectsOfAFilmAreNotDrawnInAGroup)
+{
+    const Common::Math::Type::Vec3 root{ .X = 1.0f };
+    EXPECT_NE(EntryInjectionService::CellOfSlot(true, 200, 3, root, 0.0f), EntryInjectionService::CellOfSlot(true, 200, 4, root, 0.0f));
+
+    // A training, or the copies of a measurement, stay in groups by place.
+    EXPECT_EQ(EntryInjectionService::CellOfSlot(false, 200, 3, root, 0.0f), EntryInjectionService::CellOfSlot(false, 200, 4, root, 0.0f));
+    EXPECT_EQ(EntryInjectionService::CellOfSlot(true, 5000, 3, root, 0.0f), EntryInjectionService::CellOfSlot(true, 5000, 4, root, 0.0f));
+}
+
+TEST(EntryInjectionTheater, OnlyTheTwoMarksOfTheLightOfABlockAreCleared)
+{
+    std::vector<std::uint8_t> pool(0x270 * 2, 0xCC);
+    std::vector<std::uint8_t> expected{ pool };
+    expected[0x270 + 2] = 0;
+    expected[0x270 + 3] = 0;
+    // The index of a block is the low half of its handle.
+    EntryInjectionService::ForgetLight(pool, 0x270, 0x7A110001);
+    EXPECT_EQ(pool, expected);
+
+    EntryInjectionService::ForgetLight(pool, 0x270, 0xFFFFFFFF);
+    EntryInjectionService::ForgetLight(pool, 0x270, 2);
+    EXPECT_EQ(pool, expected);
+}
+
 TEST(EntryInjectionTheater, ABlockIsCorrectedOnlyWithTheOptionTheFormatSeenAndOtherColorsInABlockTakenBefore)
 {
     const BlockColors red{ .Colors = { 0xFFAC0606 }, .Count = 1 };

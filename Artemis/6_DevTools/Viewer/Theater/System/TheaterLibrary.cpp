@@ -650,6 +650,7 @@ namespace DevTools::Viewer::Theater::System
             if (instant.Phase == RunPhase::Playing && instant.Sample != nullptr && !instant.Sample->Objects.empty()) ghosts.push_back(&instant);
         }
 
+        frame.IsFilm = std::ranges::any_of(ghosts, [](const RunInstant* instant) { return instant->Scope != RunScope::Agent; });
         const std::size_t runs{ ghosts.size() };
         const std::vector<Vec3> offsets{ copies <= 1 || runs == 0 ? std::vector<Vec3>{ Vec3{} } : CopyOffsets(copies, spacing) };
         const std::size_t total{ copies <= 1 ? runs : (std::min)(runs * offsets.size(), k_MaxGhosts) };

@@ -211,7 +211,13 @@ namespace
     using Engine::Render::DrawCapture::Type::k_RenderEntryStride;
     using Engine::Render::DrawCapture::Type::k_RenderEntryTableRva;
     using Engine::Render::DrawCapture::Type::k_RenderEntryUsedRva;
+    using Engine::Render::DrawCapture::Type::k_LightJump;
+    using Engine::Render::DrawCapture::Type::k_MaxLightResets;
+    using Engine::Render::DrawCapture::Type::k_MaxOwnLightObjects;
+    using Engine::Render::DrawCapture::Type::k_LightVelocity;
+    using Engine::Render::DrawCapture::Type::k_RenderStateSampledOffset;
     using Engine::Render::DrawCapture::Type::k_RenderStateScaleOffset;
+    using Engine::Render::DrawCapture::Type::k_RestingFlag;
     using Engine::Render::DrawCapture::Type::k_RenderStateMaterialObjectOffset;
     using Engine::Render::DrawCapture::Type::k_VisibleListCapacityRva;
     using Engine::Render::DrawCapture::Type::k_VisibleListUsedRva;
@@ -1219,6 +1225,7 @@ namespace Engine::Render::DrawCapture::System
         m_FakePoolBits.clear();
         m_FakePoolMap.clear();
         m_BlockOwners.clear();
+        m_IsLightStale.clear();
         m_SlotKinds.clear();
         m_IsWrongColor.clear();
         m_BlockColorFormat = BlockColorFormat::Unknown;
@@ -1631,6 +1638,7 @@ namespace Engine::Render::DrawCapture::System
             m_FakePoolBits.assign((k_FakePoolCapacity + 31) / 32, 0);
             m_FakePoolMap.assign(k_FakeObjectCount, 0xFFFFFFFF);
             m_BlockOwners.assign(k_MaxFakeObjects, BlockOwner{});
+            m_IsLightStale.assign(k_MaxFakeObjects, 0);
             m_SlotKinds.assign(k_MaxFakeObjects, BlockOwner{});
             m_IsWrongColor.assign(k_MaxFakeObjects, 0);
             m_FakeDatums.resize(k_MaxFakeObjects);
@@ -1723,6 +1731,7 @@ namespace Engine::Render::DrawCapture::System
             if (Common::Math::System::IsFinite(moved)) write(ObjeOffset::k_BoundingCenter, moved);
         }
         std::memcpy(datum + *nodeOffset, ghost.Nodes.data(), ghost.Nodes.size() * sizeof(BoneMatrix));
+        if (m_GhostFrame->IsFilm) EntryInjectionService::WriteLightMovement(copy);
 
         const std::uint32_t index{ k_FakeObjectIndex + slot };
         std::uint8_t* header{ m_FakeHeaders.data() + static_cast<std::size_t>(index) * ObjectConstant::k_EntrySize };
@@ -1948,6 +1957,7 @@ namespace Engine::Render::DrawCapture::System
         std::uint32_t hidden{ 0 };
         std::uint32_t waiting{ 0 };
         std::uint32_t engineCalls{ 0 };
+        m_LightResets = 0;
         std::vector<PreparedBlock> prepared{};
         prepared.reserve(slots.size());
         // return: False when the engine faulted, which stops the preparation.
@@ -1964,6 +1974,17 @@ namespace Engine::Render::DrawCapture::System
                 ++waiting;
                 ++m_PrepareReports[m_FakeTags[slot]].Waiting;
                 return true;
+            }
+
+            if (isNewBlock) m_IsLightStale[slot] = 0;
+            else if (EntryInjectionService::IsLightStale(m_PreparedSlots[slot], MakeSlotKey(*objects[slot]))) m_IsLightStale[slot] = 1;
+            if (m_GhostFrame->IsFilm && m_IsLightStale[slot] != 0 && m_LightResets < k_MaxLightResets)
+            {
+                ++m_LightResets;
+                m_IsLightStale[slot] = 0;
+                std::uint32_t elementSize{ 0 };
+                std::memcpy(&elementSize, m_FakePoolArray.data() + k_DataArrayElementSize, sizeof(elementSize));
+                EntryInjectionService::ForgetLight(m_FakePool, elementSize, m_FakePoolMap[k_FakeObjectIndex + slot]);
             }
 
             std::array<std::uintptr_t, 3> fault{};
@@ -2183,6 +2204,47 @@ namespace Engine::Render::DrawCapture::System
     auto EntryInjectionService::IsBlockCorrected(bool isCorrecting, BlockColorFormat format, bool isNew, const BlockColors& held, const BlockColors& own) -> bool
     {
         return isCorrecting && !isNew && format == BlockColorFormat::Confirmed && held != own;
+    }
+
+    auto EntryInjectionService::WriteLightMovement(std::span<std::uint8_t> datum) -> void
+    {
+        std::uint32_t flags{ 0 };
+        if (datum.size() < ObjeOffset::k_Unknown1a0 + sizeof(k_NoHandle)) return;
+
+        std::memcpy(&flags, datum.data() + ObjeOffset::k_ObjectFlags2, sizeof(flags));
+        flags &= ~k_RestingFlag;
+        std::memcpy(datum.data() + ObjeOffset::k_ObjectFlags2, &flags, sizeof(flags));
+        std::memcpy(datum.data() + ObjeOffset::k_HavokComponentHandle, &k_NoHandle, sizeof(k_NoHandle));
+        std::memcpy(datum.data() + ObjeOffset::k_LinearVelocity, &k_LightVelocity, sizeof(k_LightVelocity));
+        std::memcpy(datum.data() + ObjeOffset::k_Unknown19c, &k_NoHandle, sizeof(k_NoHandle));
+        std::memcpy(datum.data() + ObjeOffset::k_Unknown1a0, &k_NoHandle, sizeof(k_NoHandle));
+    }
+
+    auto EntryInjectionService::IsLightStale(const PreparedSlot& before, const PreparedSlotKey& now) -> bool
+    {
+        if (!before.Frame) return false;
+        if (before.Key.DefinitionTag != now.DefinitionTag) return true;
+
+        const float x{ now.Root.X - before.Key.Root.X };
+        const float y{ now.Root.Y - before.Key.Root.Y };
+        const float z{ now.Root.Z - before.Key.Root.Z };
+        return x * x + y * y + z * z > k_LightJump * k_LightJump;
+    }
+
+    auto EntryInjectionService::ForgetLight(std::span<std::uint8_t> pool, std::uint32_t elementSize, std::uint32_t block) -> void
+    {
+        constexpr std::uint16_t k_NotSampled{ 0 };
+        const std::size_t offset{ static_cast<std::size_t>(static_cast<std::uint16_t>(block)) * elementSize + k_RenderStateSampledOffset };
+        if (block == k_NoHandle || offset + sizeof(k_NotSampled) > pool.size()) return;
+
+        std::memcpy(pool.data() + offset, &k_NotSampled, sizeof(k_NotSampled));
+    }
+
+    auto EntryInjectionService::CellOfSlot(bool isFilm, std::size_t objects, std::size_t slot, const Vec3& root, float cellSize) -> InstanceCell
+    {
+        if (isFilm && objects <= k_MaxOwnLightObjects) return InstanceCell{ .X = static_cast<std::int32_t>(slot) };
+
+        return GhostInstancing::MakeCell(root, cellSize);
     }
 
     auto EntryInjectionService::CountSlotChanges(std::span<const GhostObject* const> objects) -> void
@@ -2462,8 +2524,9 @@ namespace Engine::Render::DrawCapture::System
                 level = GhostLod::ChooseLevel(EntryInjectionService::EffectiveDistance(distance, lodCamera->M11, k_FarPartReferenceFocal), limits);
             }
 
-            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Cell = GhostInstancing::MakeCell(m_FakeRoots[slot], cellSize), .Level = level,
+            entry.Key = InstanceGroupKey{ .DefinitionTag = m_FakeTags[slot], .Team = m_FakeTeams[slot], .Level = level,
                 .Look = m_FakeLooks[slot] };
+            entry.Key.Cell = EntryInjectionService::CellOfSlot(m_GhostFrame->IsFilm, m_FakeObjects.size(), slot, m_FakeRoots[slot], cellSize);
             out.push_back(entry);
         }
         return notSeen;

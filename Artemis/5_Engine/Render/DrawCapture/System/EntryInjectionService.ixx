@@ -67,6 +67,7 @@ export namespace Engine::Render::DrawCapture::System
         using FarPartLimits = Engine::Render::DrawCapture::Type::FarPartLimits;
         using PreparedSlot = Engine::Render::DrawCapture::Type::PreparedSlot;
         using PreparedSlotKey = Engine::Render::DrawCapture::Type::PreparedSlotKey;
+        using InstanceCell = Engine::Render::DrawCapture::Type::InstanceCell;
         using BlockColors = Engine::Render::DrawCapture::Type::BlockColors;
         using BlockColorFormat = Engine::Render::DrawCapture::Type::BlockColorFormat;
         using BlockColorReport = Engine::Render::DrawCapture::Type::BlockColorReport;
@@ -186,6 +187,23 @@ export namespace Engine::Render::DrawCapture::System
         // return: Whether the colors of an object are written to its block: only with the correction on, the format seen in a block the engine filled, and a block taken before
         // whose colors differ.
         static auto IsBlockCorrected(bool isCorrecting, BlockColorFormat format, bool isNew, const BlockColors& held, const BlockColors& own) -> bool;
+
+        // Makes the engine sample the light of a fake object again as it moves: its physics is not at rest, it has no Havok component (the one of the copied object may be
+        // another by now) and it has the velocity k_LightVelocity. The light baked for the place of the copied object is taken out too. In the preparation of an entry only the
+        // light reads them, and the motion blur the velocity.
+        // note: Nothing is written in a datum too short for them.
+        static auto WriteLightMovement(std::span<std::uint8_t> datum) -> void;
+
+        // return: Whether the light a slot has is the one of another object or of another place: the slot was prepared before, with another definition or farther than k_LightJump.
+        static auto IsLightStale(const PreparedSlot& before, const PreparedSlotKey& now) -> bool;
+
+        // Makes the engine sample the light of a block at once in the next preparation. Nothing else of the pool is written.
+        // param block: The handle of the block, as the map from an object to its render state has it.
+        static auto ForgetLight(std::span<std::uint8_t> pool, std::uint32_t elementSize, std::uint32_t block) -> void;
+
+        // return: The cell of the group an object is drawn in: in a film one for each slot, so no object is drawn with the light of another, else the one of its place.
+        // param objects: The objects of the frame.
+        static auto CellOfSlot(bool isFilm, std::size_t objects, std::size_t slot, const Vec3& root, float cellSize) -> InstanceCell;
 
         // return: The measured team whose color this is, each channel within k_ChangeColorTolerance, or nullopt.
         static auto TeamOfColor(const std::array<float, 3>& color) -> std::optional<std::uint8_t>;
@@ -554,6 +572,9 @@ export namespace Engine::Render::DrawCapture::System
         std::vector<std::uint32_t> m_FakePoolMap{};
         // By slot, the object the change colors of its block were taken from, the last object that was in it, and whether its block had the colors of another one when it was last prepared.
         std::vector<BlockOwner> m_BlockOwners{};
+        // Whether the light of the block of each slot is the one of another object or place, until ForgetLight, and the ones forgotten in this frame.
+        std::vector<std::uint8_t> m_IsLightStale{};
+        std::uint32_t m_LightResets{ 0 };
         std::vector<BlockOwner> m_SlotKinds{};
         std::vector<std::uint8_t> m_IsWrongColor{};
         BlockColorFormat m_BlockColorFormat{ BlockColorFormat::Unknown };

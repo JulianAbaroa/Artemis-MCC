@@ -685,6 +685,7 @@ TEST(TheaterLibraryTests, TheObjectsOfAFilmKeepTheirAppearanceAndTheOnesOfATrain
         const std::array<RunInstant, 1> instants{ RunInstant{ .Phase = RunPhase::Playing, .Sample = &sample, .Scope = scope } };
         FillGhosts(instants, 2, 1.0f, pool, frame);
         ASSERT_EQ(frame.Ghosts.size(), 2u);
+        EXPECT_EQ(frame.IsFilm, scope != RunScope::Agent);
         for (const GhostPose& ghost : frame.Ghosts)
         {
             ASSERT_EQ(ghost.Objects.size(), 2u);

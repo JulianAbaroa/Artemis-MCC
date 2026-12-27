@@ -930,6 +930,8 @@ export namespace Engine::Render::DrawCapture::Type
         std::vector<GhostPose> Ghosts{};
         // The clock of the theater at these poses, in seconds, for the clock of the ghosts that are shown.
         double Seconds{ 0.0 };
+        // The ghosts are the ones of films: each object takes the light of the place it is in (BOT7 5). Off in a training, whose hundreds of ghosts would each ask for it.
+        bool IsFilm{ false };
     };
 
     // GR0 R3: the frames of the GhostFrameStore nobody holds any more, kept with their memory to be filled again. Shared with every frame the store gives,
@@ -1122,6 +1124,24 @@ export namespace Engine::Render::DrawCapture::Type
     inline constexpr std::uint32_t k_RenderStateChangeColorsOffset{ 0x108 };
     inline constexpr std::size_t k_MaxBlockColors{ 4 };
     inline constexpr std::uint32_t k_RenderStateChangeColorCountOffset{ k_RenderStateChangeColorsOffset + k_MaxBlockColors * sizeof(std::uint32_t) };
+
+    // The light of a block of render state (BOT7 5, read from 0x2653FC, which 0x24A6E8 calls once a frame for each prepared object). The engine samples the light at the
+    // sphere of the datum when the block is new, and again only for an object that moved from the last sample and has a velocity of 0.01 or more (0x47244C). The datum of a
+    // ghost is a copy of an object at rest: its velocity is 0, or the bit of the rest makes it 0. So its block kept the light of the first place it was prepared in, and that depends on the
+    // camera: a block is taken when an object is first seen, it passes to another object when the list changes, and equal ghosts are drawn in a group with the light of one of them.
+    // The bit of the second flags of a datum (+0xDC) that says its physics is at rest.
+    inline constexpr std::uint32_t k_RestingFlag{ 1u << 10 };
+    // The velocity a spartan standing still has in the game: over the limit, and so slow that the engine goes to the new light at its fastest. The entry has it too (+0x6C), for the
+    // motion blur (0x2870B0), where it is not seen.
+    inline constexpr Vec3 k_LightVelocity{ .Z = -0.06f };
+    // From the start of a block, two u8: a light was sampled, and it was copied to what is drawn. With both at 0 the engine samples and copies it at once, as in a new block.
+    inline constexpr std::uint32_t k_RenderStateSampledOffset{ 0x02 };
+    // A slot whose object is farther than this from the one it was last prepared with has another object, or one that was moved: it does not go from one light to the other.
+    inline constexpr float k_LightJump{ 3.0f };
+    // The blocks made to sample at once in a frame: they skip the time the engine gives to the light in a frame (1 ms), and one object less in the list moves all the ones after it.
+    inline constexpr std::uint32_t k_MaxLightResets{ 32 };
+    // The most objects of a film that are drawn each with its own light. With more of them (the copies of a measurement) the equal ones are drawn in groups again.
+    inline constexpr std::size_t k_MaxOwnLightObjects{ 1024 };
 
     // The change colors of a block, or the ones a datum gives to its block. The colors past the count are 0 in the ones of a datum and in a new block.
     struct BlockColors
