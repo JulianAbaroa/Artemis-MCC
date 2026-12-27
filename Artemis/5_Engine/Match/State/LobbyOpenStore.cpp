@@ -43,7 +43,7 @@ namespace Engine::Match::State
         return m_Status;
     }
 
-    auto LobbyOpenStore::SetProgress(LobbyOpenState state, std::string message) -> bool
+    auto LobbyOpenStore::SetProgress(LobbyOpenState state, std::string message, LobbyOpenProblem problem) -> bool
     {
         const std::scoped_lock lock{ m_Mutex };
         if (m_Status.State != LobbyOpenState::Working) return false;
@@ -51,6 +51,7 @@ namespace Engine::Match::State
 
         m_Status.State = state;
         m_Status.Message = std::move(message);
+        m_Status.Problem = problem;
         m_IsWorking.store(state == LobbyOpenState::Working);
         return true;
     }

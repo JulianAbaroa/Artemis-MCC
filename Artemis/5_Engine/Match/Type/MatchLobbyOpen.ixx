@@ -117,12 +117,14 @@ export namespace Engine::Match::Type::LobbyOpen
     inline constexpr std::string_view k_MainMenuScreen{ "screen:MainMenuBeta" };
     inline constexpr std::string_view k_DialogScreenSuffix{ ":DialogBox" };
 
-    // What a tool asks for: the custom games lobby of Reach, its Theater, or a film of the Theater already playing (FilmOpenStore).
+    // What a tool asks for: the custom games lobby of Reach, its Theater, or, in the FilmOpenStore, a film of the Theater already playing or MCC back in its
+    // menus after one.
     enum class LobbyOpenTarget : std::uint8_t
     {
         CustomGames,
         Theatre,
-        Film
+        Film,
+        LeaveFilm
     };
 
     enum class LobbyOpenState : std::uint8_t
@@ -131,6 +133,16 @@ export namespace Engine::Match::Type::LobbyOpen
         Working,
         Ready,
         Failed
+    };
+
+    // Why a film could not be opened, for the ones a queue tells apart. The message says the rest.
+    enum class LobbyOpenProblem : std::uint8_t
+    {
+        None,
+        // MCC does not have it in its list.
+        NotListed,
+        // MCC closed it while it loaded.
+        Closed
     };
 
     // Request of a tool to open something. Number tells a request from the one before.
@@ -150,6 +162,7 @@ export namespace Engine::Match::Type::LobbyOpen
         std::string Id{};
         LobbyOpenState State{ LobbyOpenState::Idle };
         std::string Message{};
+        LobbyOpenProblem Problem{ LobbyOpenProblem::None };
     };
 
     // What is seen of MCC on a frame.

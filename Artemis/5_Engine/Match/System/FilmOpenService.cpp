@@ -12,7 +12,9 @@ namespace
     using Engine::Match::Type::FilmOpen::FilmOpenAction;
     using Engine::Match::Type::FilmOpen::GetMenuSessionFunction;
     using Engine::Match::Type::FilmOpen::SetLobbyModeFunction;
+    using Engine::Match::Type::FilmProbe::LeaveGameFunction;
     using Engine::Match::Type::FilmProbe::StartFilmFunction;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenTarget;
     using Engine::Match::Type::LobbyProbe::ProbeScreen;
@@ -32,6 +34,8 @@ namespace
     using Engine::Match::Type::FilmProbe::k_FilmProbeWindow;
     using Engine::Match::Type::FilmProbe::k_GameModeOffset;
     using Engine::Match::Type::FilmProbe::k_InGameLoaderPhase;
+    using Engine::Match::Type::FilmProbe::k_LeaveGamePrologue;
+    using Engine::Match::Type::FilmProbe::k_LeaveGameRva;
     using Engine::Match::Type::FilmProbe::k_OpenTheatrePrologue;
     using Engine::Match::Type::FilmProbe::k_OpenTheatreRva;
     using Engine::Match::Type::FilmProbe::k_StartFilmPrologue;
@@ -40,6 +44,7 @@ namespace
     using Engine::Match::Type::FilmProbe::k_TheatreReadyStep;
     using Engine::Match::Type::FilmProbe::k_TheatreStepOffset;
     using Engine::Match::Type::LobbyOpen::k_GameConfigurationRva;
+    using Engine::Match::Type::LobbyOpen::k_MainMenuState;
     using Engine::Match::Type::LobbyOpen::k_QuietTime;
     using Engine::Match::Type::LobbyOpen::k_ReachTitle;
     using Engine::Match::Type::LobbyOpen::k_TheatreState;
@@ -56,9 +61,12 @@ namespace
     // How long the film has to be in the game after START. The game gives up by itself after 90 s, 120 s for the map.
     constexpr seconds k_FilmLoadTimeout{ 180 };
 
-    auto Fail(std::string message) -> Engine::Match::Type::FilmOpen::FilmOpenStep
+    // How long MCC has to be back in its menus after a film. By hand it took about 5 s.
+    constexpr seconds k_BackTimeout{ 60 };
+
+    auto Fail(std::string message, LobbyOpenProblem problem = LobbyOpenProblem::None) -> Engine::Match::Type::FilmOpen::FilmOpenStep
     {
-        return { .Action = FilmOpenAction::None, .State = LobbyOpenState::Failed, .Message = std::move(message) };
+        return { .Action = FilmOpenAction::None, .State = LobbyOpenState::Failed, .Message = std::move(message), .Problem = problem };
     }
 
     auto Wait(std::string message) -> Engine::Match::Type::FilmOpen::FilmOpenStep
@@ -76,6 +84,7 @@ namespace Engine::Match::System
         const std::uintptr_t openTheatre{ m_AOBService.FindFunctionAtRva(k_OpenTheatrePrologue, k_OpenTheatreRva, k_FilmProbeWindow,
             k_HostModuleName) };
         const std::uintptr_t startFilm{ m_AOBService.FindFunctionAtRva(k_StartFilmPrologue, k_StartFilmRva, k_FilmProbeWindow, k_HostModuleName) };
+        const std::uintptr_t leaveGame{ m_AOBService.FindFunctionAtRva(k_LeaveGamePrologue, k_LeaveGameRva, k_FilmProbeWindow, k_HostModuleName) };
         const std::uintptr_t moduleBase{ openTheatre != 0 ? openTheatre - k_OpenTheatreRva : 0 };
 
         // The two functions of the sessions are the ones the button of the Theater calls, so they are read from it.
@@ -84,7 +93,7 @@ namespace Engine::Match::System
         const std::uintptr_t setLobbyMode{ openTheatre != 0 ? ResolveRelative(openTheatre, k_SetLobbyModeDisplacementOffset,
             k_SetLobbyModeNextInstructionOffset) : 0 };
 
-        if (openTheatre == 0 || startFilm == 0 || getSession != moduleBase + k_GetMenuSessionRva || setLobbyMode != moduleBase + k_SetLobbyModeRva
+        if (openTheatre == 0 || startFilm == 0 || leaveGame == 0 || getSession != moduleBase + k_GetMenuSessionRva || setLobbyMode != moduleBase + k_SetLobbyModeRva
             || !m_LobbyProbeService.IsExpectedBuild(moduleBase))
         {
             m_Log.Message("[FilmOpenService] ERROR: MCC is not the build Artemis knows, the films have to be opened by hand.");
@@ -93,7 +102,8 @@ namespace Engine::Match::System
         }
 
         this->SetFunctions(FilmOpenFunctions{ .ModuleBase = moduleBase, .StartFilm = reinterpret_cast<StartFilmFunction>(startFilm),
-            .GetMenuSession = reinterpret_cast<GetMenuSessionFunction>(getSession), .SetLobbyMode = reinterpret_cast<SetLobbyModeFunction>(setLobbyMode) });
+            .GetMenuSession = reinterpret_cast<GetMenuSessionFunction>(getSession), .SetLobbyMode = reinterpret_cast<SetLobbyModeFunction>(setLobbyMode),
+            .LeaveGame = reinterpret_cast<LeaveGameFunction>(leaveGame) });
         return true;
     }
 
@@ -131,7 +141,10 @@ namespace Engine::Match::System
 
         if (m_Progress.Number != request->Number) m_Progress = FilmOpenProgress{ .Number = request->Number };
 
-        FilmOpenStep step{ FilmOpenService::Decide(this->ReadFacts(), request->Time, steady_clock::now(), m_Progress) };
+        const FilmOpenFacts facts{ this->ReadFacts() };
+        const steady_clock::time_point now{ steady_clock::now() };
+        FilmOpenStep step{ request->Target == LobbyOpenTarget::LeaveFilm ? FilmOpenService::DecideLeave(facts, request->Time, now, m_Progress)
+            : FilmOpenService::Decide(facts, request->Time, now, m_Progress) };
 
         if (step.Action == FilmOpenAction::OpenTheatre)
         {
@@ -140,12 +153,14 @@ namespace Engine::Match::System
         }
         else if (step.Action == FilmOpenAction::ChooseFilm)
         {
-            if (std::string problem{ this->ChooseFilm(*request) }; !problem.empty()) step = Fail(std::move(problem));
+            if (auto problem{ this->ChooseFilm(*request) }) step = std::move(*problem);
         }
+
+        else if (step.Action == FilmOpenAction::LeaveFilm) this->LeaveFilm();
 
         if (step.State == LobbyOpenState::Working) m_Progress.Waiting = step.Message;
 
-        if (m_FilmOpenStore.SetProgress(step.State, step.Message))
+        if (m_FilmOpenStore.SetProgress(step.State, step.Message, step.Problem))
         {
             if (step.State == LobbyOpenState::Failed) m_Log.Message("[FilmOpenService] WARNING: {}", step.Message);
             else m_Log.Message("[FilmOpenService] INFO: {}", step.Message);
@@ -170,7 +185,7 @@ namespace Engine::Match::System
 
             if (progress.IsLoading && facts.LoaderPhase == 0)
             {
-                return Fail(std::format("MCC closed the film while it loaded (code {}, {}).", facts.EndCode, place));
+                return Fail(std::format("MCC closed the film while it loaded (code {}, {}).", facts.EndCode, place), LobbyOpenProblem::Closed);
             }
 
             if (!progress.IsLoading && isDialogOpen) return Fail("MCC shows a dialog and does not start the film. Close it by hand.");
@@ -225,6 +240,37 @@ namespace Engine::Match::System
         return { .Action = FilmOpenAction::ChooseFilm, .State = LobbyOpenState::Working, .Message = "The Theater is open, choosing the film." };
     }
 
+    auto FilmOpenService::DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
+        FilmOpenProgress& progress) -> FilmOpenStep
+    {
+        if (now - requestTime >= k_BackTimeout)
+        {
+            return Fail(std::format("MCC was not back in its menus {} s after the film (loader {}, {}).", k_BackTimeout.count(), facts.LoaderPhase,
+                LobbyOpenService::DescribePlace(facts.Snapshot)));
+        }
+
+        if (facts.LoaderPhase == k_InGameLoaderPhase && facts.GameMode != k_FilmGameMode && !progress.IsLeaveCalled)
+        {
+            return Fail("The game that is running is not a film.");
+        }
+
+        const bool isInMenu{ facts.LoaderPhase == 0
+            && (LobbyOpenService::IsQuietIn(facts.Snapshot, k_TheatreState) || LobbyOpenService::IsQuietIn(facts.Snapshot, k_MainMenuState)) };
+
+        if (!isInMenu)
+        {
+            progress.QuietSince.reset();
+            // MCC marks the leave until the next game, so one more call would do nothing.
+            if (facts.LoaderPhase != k_InGameLoaderPhase || progress.IsLeaveCalled) return Wait("Waiting for MCC to close the film.");
+            return { .Action = FilmOpenAction::LeaveFilm, .State = LobbyOpenState::Working, .Message = "Leaving the film." };
+        }
+
+        if (!progress.QuietSince) progress.QuietSince = now;
+        if (now - *progress.QuietSince < k_QuietTime) return Wait("Waiting for MCC to be quiet.");
+
+        return { .Action = FilmOpenAction::None, .State = LobbyOpenState::Ready, .Message = std::format("MCC is back from the film (code {}).", facts.EndCode) };
+    }
+
     auto FilmOpenService::IsFileName(std::string_view path, std::string_view name) -> bool
     {
         const std::string_view file{ path.substr(path.find_last_of("\\/") + 1) };
@@ -248,7 +294,20 @@ namespace Engine::Match::System
             .Menu = m_LobbyOpenStore.GetStatus() };
     }
 
-    auto FilmOpenService::ChooseFilm(const LobbyOpenRequest& request) -> std::string
+    auto FilmOpenService::LookAtFilm() const -> FilmSight
+    {
+        if (!m_IsResolved.load()) return {};
+
+        const auto configuration{ m_MemoryReaderService.Read<std::uintptr_t>(m_Functions.ModuleBase, k_GameConfigurationRva) };
+        const auto progress{ m_FilmProbeService.ReadCurrentProgress() };
+
+        return FilmSight{ .LoaderPhase = m_FilmProbeService.ReadLoaderPhase(m_Functions.ModuleBase),
+            .GameMode = configuration != 0 ? m_MemoryReaderService.Read<std::int32_t>(configuration, k_GameModeOffset) : 0,
+            .EndCode = m_MemoryReaderService.Read<std::int32_t>(m_Functions.ModuleBase, k_EndCodeRva),
+            .Frame = progress ? std::optional{ progress->Frame } : std::nullopt };
+    }
+
+    auto FilmOpenService::ChooseFilm(const LobbyOpenRequest& request) -> std::optional<FilmOpenStep>
     {
         const auto films{ m_FilmProbeService.ReadFilms(m_Functions.ModuleBase) };
         const auto film{ std::ranges::find_if(films, [&](const ProbeFilm& item) {
@@ -257,22 +316,26 @@ namespace Engine::Match::System
 
         if (film != films.end())
         {
-            if (film->IsCorrupt != 0) return std::format("MCC says that {} is damaged or of another version.", request.Film);
+            if (film->IsCorrupt != 0) return Fail(std::format("MCC says that {} is damaged or of another version.", request.Film));
             return this->StartFilm(*film, request.Film);
         }
 
         // MCC made its list before the film was in its folder.
-        if (m_Progress.HasGoneBack) return std::format("MCC does not list {} among its {} films.", request.Film, films.size());
+        if (m_Progress.HasGoneBack)
+        {
+            return Fail(std::format("MCC does not list {} among its {} films.", request.Film, films.size()), LobbyOpenProblem::NotListed);
+        }
+
         if (m_MemoryReaderService.Read<std::uint8_t>(m_Theatre, k_TheatreIsBackBlockedOffset) != 0)
         {
-            return std::format("MCC does not list {} and the Theater cannot be closed now.", request.Film);
+            return Fail(std::format("MCC does not list {} and the Theater cannot be closed now.", request.Film), LobbyOpenProblem::NotListed);
         }
 
         this->GoBack();
-        return {};
+        return std::nullopt;
     }
 
-    auto FilmOpenService::StartFilm(const ProbeFilm& film, std::string_view name) -> std::string
+    auto FilmOpenService::StartFilm(const ProbeFilm& film, std::string_view name) -> std::optional<FilmOpenStep>
     {
         m_Progress.IsStarted = true;
         m_Progress.StartTime = steady_clock::now();
@@ -286,10 +349,10 @@ namespace Engine::Match::System
 
         // START refuses in silence, or with a dialog of its own when there is someone else in the session or the map is not installed.
         const std::string path{ m_FilmProbeService.ReadLaunchPath(m_Functions.ModuleBase) };
-        if (!FilmOpenService::IsFileName(path, name)) return std::format("MCC did not take {}, it has \"{}\".", name, path);
+        if (!FilmOpenService::IsFileName(path, name)) return Fail(std::format("MCC did not take {}, it has \"{}\".", name, path));
 
         m_Log.Message("[FilmOpenService] INFO: START of {} pressed ({} s long).", name, film.Seconds);
-        return {};
+        return std::nullopt;
     }
 
     auto FilmOpenService::GoBack() -> void
@@ -304,5 +367,14 @@ namespace Engine::Match::System
         m_IsCalling = false;
 
         m_Log.Message("[FilmOpenService] INFO: The film is not in the list, going back to the main menu to list again.");
+    }
+
+    auto FilmOpenService::LeaveFilm() -> void
+    {
+        m_Progress.IsLeaveCalled = true;
+
+        m_IsCalling = true;
+        m_Functions.LeaveGame();
+        m_IsCalling = false;
     }
 }

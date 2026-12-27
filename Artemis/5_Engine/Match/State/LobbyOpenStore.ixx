@@ -11,6 +11,7 @@ export namespace Engine::Match::State
     class LobbyOpenStore
     {
     private:
+        using LobbyOpenProblem = Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
         using LobbyOpenRequest = Engine::Match::Type::LobbyOpen::LobbyOpenRequest;
         using LobbyOpenState = Engine::Match::Type::LobbyOpen::LobbyOpenState;
         using LobbyOpenStatus = Engine::Match::Type::LobbyOpen::LobbyOpenStatus;
@@ -40,7 +41,7 @@ export namespace Engine::Match::State
 
         // Tells how the request being served goes. Any state but Working ends it. Does nothing without one.
         // return: Whether the status changed.
-        auto SetProgress(LobbyOpenState state, std::string message) -> bool;
+        auto SetProgress(LobbyOpenState state, std::string message, LobbyOpenProblem problem = LobbyOpenProblem::None) -> bool;
 
         // From here on every request fails with the reason, the one being served too.
         auto SetUnavailable(std::string reason) -> void;

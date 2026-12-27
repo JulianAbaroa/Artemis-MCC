@@ -8,13 +8,15 @@ import std;
 
 namespace
 {
+    using Engine::Match::Type::FilmProbe::LeaveGameFunction;
     using Engine::Match::Type::FilmProbe::StartFilmFunction;
+    using Engine::Match::Type::LobbyOpen::LobbyOpenProblem;
     using Engine::Match::Type::LobbyOpen::LobbyOpenState;
     using Engine::Match::Type::LobbyOpen::LobbyOpenStatus;
     using Engine::Match::Type::LobbyProbe::ProbeSnapshot;
 }
 
-// Addresses and values of the opening of a film of the Theater (BOT4), read from MCC-Win64-Shipping.exe 1.3528.0.0.
+// Addresses and values of the opening of a film of the Theater and of the way out of it (BOT4), read from MCC-Win64-Shipping.exe 1.3528.0.0.
 export namespace Engine::Match::Type::FilmOpen
 {
     // Signature of the getter of a session of the menus (0x34cef8), which makes both on its first call.
@@ -45,6 +47,7 @@ export namespace Engine::Match::Type::FilmOpen
         StartFilmFunction StartFilm{ nullptr };
         GetMenuSessionFunction GetMenuSession{ nullptr };
         SetLobbyModeFunction SetLobbyMode{ nullptr };
+        LeaveGameFunction LeaveGame{ nullptr };
     };
 
     // What is seen of MCC on a frame.
@@ -73,7 +76,10 @@ export namespace Engine::Match::Type::FilmOpen
         bool HasGoneBack{ false };
         bool IsGoingBack{ false };
 
-        // Since when the Theater is quiet with its list ready.
+        // The film was left. Once per request.
+        bool IsLeaveCalled{ false };
+
+        // Since when the Theater is quiet with its list ready, or, after a film, MCC in one of its menus.
         std::optional<std::chrono::steady_clock::time_point> QuietSince{};
 
         // START was pressed, and MCC was seen loading after it.
@@ -89,7 +95,8 @@ export namespace Engine::Match::Type::FilmOpen
     {
         None,
         OpenTheatre,
-        ChooseFilm
+        ChooseFilm,
+        LeaveFilm
     };
 
     // What to do on a frame, and what to tell about it.
@@ -98,5 +105,6 @@ export namespace Engine::Match::Type::FilmOpen
         FilmOpenAction Action{ FilmOpenAction::None };
         LobbyOpenState State{ LobbyOpenState::Working };
         std::string Message{};
+        LobbyOpenProblem Problem{ LobbyOpenProblem::None };
     };
 }

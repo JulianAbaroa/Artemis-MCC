@@ -13,6 +13,7 @@ export namespace Engine::Match::System
 {
     // Opens a film of the Movie folder for a request in the FilmOpenStore (BOT4): asks for the Theater, finds the film by its name in the list MCC has just
     // made, puts its id in the screen and calls its START, as the hand does. It is Ready when the film is in the game.
+    // It also takes MCC out of a film, with the function of the pause menu, and is Ready when MCC is back in the Theater or in the main menu.
     // note: MCC thread, inside the lifecycle hook. Without a request it reads nothing and calls nothing.
     class FilmOpenService
     {
@@ -28,6 +29,7 @@ export namespace Engine::Match::System
         using FilmOpenFunctions = Engine::Match::Type::FilmOpen::FilmOpenFunctions;
         using FilmOpenProgress = Engine::Match::Type::FilmOpen::FilmOpenProgress;
         using FilmOpenStep = Engine::Match::Type::FilmOpen::FilmOpenStep;
+        using FilmSight = Engine::Match::Type::FilmQueue::FilmSight;
         using ProbeFilm = Engine::Match::Type::FilmProbe::ProbeFilm;
         using LobbyOpenRequest = Engine::Match::Type::LobbyOpen::LobbyOpenRequest;
         using FilmOpenStore = Engine::Match::State::FilmOpenStore;
@@ -57,9 +59,17 @@ export namespace Engine::Match::System
         // note: MCC thread, inside the lifecycle hook, after the LobbyOpenService.
         auto Update() -> void;
 
+        // return: What the game does now. Zeros without the functions of MCC.
+        // note: Any thread. The reads are the safe ones of the probe.
+        auto LookAtFilm() const -> FilmSight;
+
         // Decides what to do on a frame, and notes in the progress what it saw.
         // note: Pure but for the progress. The caller notes the calls it makes.
         static auto Decide(const FilmOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
+            FilmOpenProgress& progress) -> FilmOpenStep;
+
+        // The same for a request to leave the film. A game that is not a film is never left.
+        static auto DecideLeave(const FilmOpenFacts& facts, steady_clock::time_point requestTime, steady_clock::time_point now,
             FilmOpenProgress& progress) -> FilmOpenStep;
 
         // return: Whether the path is the one of a file with that name. Windows does not tell upper from lower case.
@@ -87,9 +97,10 @@ export namespace Engine::Match::System
         auto ReadFacts() -> FilmOpenFacts;
 
         // Starts the film, or takes MCC back to the main menu when it does not list it yet.
-        // return: Why the film cannot be opened, empty if it goes on.
-        auto ChooseFilm(const LobbyOpenRequest& request) -> std::string;
-        auto StartFilm(const ProbeFilm& film, std::string_view name) -> std::string;
+        // return: Why the film cannot be opened, nothing if it goes on.
+        auto ChooseFilm(const LobbyOpenRequest& request) -> std::optional<FilmOpenStep>;
+        auto StartFilm(const ProbeFilm& film, std::string_view name) -> std::optional<FilmOpenStep>;
         auto GoBack() -> void;
+        auto LeaveFilm() -> void;
     };
 }

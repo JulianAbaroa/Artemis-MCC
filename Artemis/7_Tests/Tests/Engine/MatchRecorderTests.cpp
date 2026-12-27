@@ -330,6 +330,26 @@ TEST_F(MatchRecorderTests, AFilmThatStandsAtItsLastFrameEndsWithoutATick)
     EXPECT_FALSE(m_Recorder->IsFilmStill(later()));
 }
 
+TEST_F(MatchRecorderTests, TellsEachFileThatGotItsName)
+{
+    std::vector<std::pair<std::string, bool>> saved{};
+    m_Recorder->Configure(MatchRecorderOptions{ .Directory = m_Directory, .Pid = k_Pid,
+        .OnSaved = [&saved](const std::filesystem::path& file, bool isComplete) { saved.emplace_back(file.extension().string(), isComplete); } });
+
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    this->Drain();
+    EXPECT_TRUE(saved.empty());
+    m_Recorder->End("film_end", true);
+    this->Drain();
+
+    this->Begin();
+    m_Recorder->Record(MakeTick(0), 0);
+    m_Recorder->End("unload", false);
+    this->Drain();
+    EXPECT_EQ(saved, (std::vector<std::pair<std::string, bool>>{ { ".gmatch", true }, { ".gmatch", false } }));
+}
+
 TEST(FilmEndTests, OnlyAFilmWithEverythingShownAndStoppedIsAtItsEnd)
 {
     // The numbers of a real film (DA0548): at its end, at its start with everything read, paused in the middle, and once it was left.
