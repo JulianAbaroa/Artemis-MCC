@@ -6,6 +6,7 @@ import std;
 namespace
 {
     using DevTools::Viewer::Theater::Type::LoadedRuns;
+    using DevTools::Viewer::Theater::Type::SpeedPlan;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -110,6 +111,19 @@ namespace DevTools::Viewer::Theater::State
     {
         const std::lock_guard<std::mutex> lock{ m_Mutex };
         return m_Hold;
+    }
+
+    auto TheaterStore::SetSpeedPlan(std::shared_ptr<const SpeedPlan> plan) -> void
+    {
+        // The plan of before is freed with the lock let go.
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        m_SpeedPlan.swap(plan);
+    }
+
+    auto TheaterStore::GetSpeedPlan() const -> std::shared_ptr<const SpeedPlan>
+    {
+        const std::lock_guard<std::mutex> lock{ m_Mutex };
+        return m_SpeedPlan;
     }
 
     auto TheaterStore::PublishStatus(TheaterStatus status) -> void

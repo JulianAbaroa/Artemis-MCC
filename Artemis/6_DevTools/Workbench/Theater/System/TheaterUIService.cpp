@@ -104,7 +104,9 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MaxGhostRuns;
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinCopySpacing;
+    using DevTools::Viewer::Theater::Type::k_MaxVideoSeconds;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
+    using DevTools::Viewer::Theater::Type::k_MinVideoSeconds;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
     using DevTools::Viewer::Theater::Type::k_VideoRate;
     using DevTools::Workbench::Theater::Type::k_MaxLaunchTries;
@@ -123,6 +125,9 @@ namespace
         { .Speed = 30.0f, .VideoRate = k_VideoRate },
         { .Speed = 50.0f, .VideoRate = k_VideoRate },
     } };
+
+    // The time to close the panel and start the recording before a video goes.
+    constexpr std::chrono::seconds k_VideoWait{ 5 };
 
     // The map combo entry that launches nothing: the match the user started.
     constexpr const char* k_NoConfigLabel{ "(the match that runs now)" };
@@ -196,6 +201,8 @@ namespace DevTools::Workbench::Theater::System
 
     auto TheaterUIService::Update() -> void
     {
+        this->StepVideo();
+
         const std::uint64_t engineStarts{ m_MatchCycleStore.GetEngineStarts() };
         const std::uint64_t engineDestroys{ m_MatchCycleStore.GetEngineDestroys() };
         const bool isMatchRunning{ engineStarts > engineDestroys };
@@ -603,6 +610,58 @@ namespace DevTools::Workbench::Theater::System
         }
     }
 
+    auto TheaterUIService::DrawVideo() -> void
+    {
+        const TheaterControls controls{ m_TheaterStore.GetControls() };
+        if (controls.VideoSeconds <= 0.0f)
+        {
+            if (ImGui::Button("Play the video"))
+            {
+                // note: The film waits at its start with its poses in memory. The switches of the loop and the speed stay as they are for later.
+                m_TheaterStore.ChangeControls([seconds = m_VideoSeconds](TheaterControls& each) {
+                    each.VideoSeconds = seconds;
+                    each.VideoRate = k_VideoRate;
+                    each.IsPaused = true;
+                    each.IsShowGhosts = true;
+                });
+                m_TheaterStore.RequestSeek(0.0);
+                m_VideoStart = steady_clock::now() + k_VideoWait;
+            }
+            StatusGuiService::ShowTooltip("The whole match in a video of this length, frame by frame: fast where little happens and slow in its best plays. It starts after a few seconds, so "
+                "the panel can be closed and the recording started, and at the end its last image stays. Use it with the layer Match recap and the top-down shot.");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+            ImGui::SliderFloat("Video length", &m_VideoSeconds, k_MinVideoSeconds, k_MaxVideoSeconds, "%.0f s", ImGuiSliderFlags_AlwaysClamp);
+            return;
+        }
+
+        if (ImGui::Button("Stop the video"))
+        {
+            m_TheaterStore.ChangeControls([](TheaterControls& each) {
+                each.VideoSeconds = 0.0f;
+                each.VideoRate = 0;
+            });
+            m_VideoStart.reset();
+        }
+        ImGui::SameLine();
+
+        const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
+        if (playback.IsWaitingForPlan) ImGui::TextDisabled("reading the match");
+        else if (m_VideoStart) ImGui::TextDisabled("%.1f s long, starts in %.0f s", playback.VideoLength, std::ceil(duration<double>(*m_VideoStart - steady_clock::now()).count()));
+        else if (playback.Seconds >= playback.Length) ImGui::TextDisabled("over: its last image stays");
+        else ImGui::TextDisabled("%.1f of %.1f s", playback.VideoSeconds, playback.VideoLength);
+    }
+
+    auto TheaterUIService::StepVideo() -> void
+    {
+        if (!m_VideoStart || steady_clock::now() < *m_VideoStart) return;
+
+        m_VideoStart.reset();
+        m_TheaterStore.ChangeControls([](TheaterControls& each) {
+            if (each.VideoSeconds > 0.0f) each.IsPaused = false;
+        });
+    }
+
     auto TheaterUIService::DrawPlayback() -> void
     {
         const TheaterStatus status{ m_TheaterStore.GetStatus() };
@@ -640,6 +699,8 @@ namespace DevTools::Workbench::Theater::System
             StatusGuiService::ShowTooltip("To record a video at 60 images per second: each image of the game moves the film by one image of the video, however long it took, and waits for its "
                 "players. If the game goes slower, the film does too, and no image is lost.");
         }
+
+        if (isFilm) this->DrawVideo();
 
         const TheaterPlayback playback{ m_TheaterStore.GetPlayback() };
         std::array<int, 2> updates{ static_cast<int>(controls.Updates.First), static_cast<int>(controls.Updates.Last) };
@@ -819,10 +880,14 @@ namespace DevTools::Workbench::Theater::System
     {
         m_TheaterStore.RequestUnload();
 
-        m_TheaterStore.ChangeControls([](TheaterControls& controls) {
+        m_TheaterStore.ChangeControls([this](TheaterControls& controls) {
             controls.IsShowGhosts = true;
             controls.Updates = {};
+            // A video that had not started had the film paused.
+            if (m_VideoStart) controls.IsPaused = false;
+            controls.VideoSeconds = 0.0f;
         });
+        m_VideoStart.reset();
 
         const std::string training{ m_TheaterUIStore.GetTraining() };
         const TheaterTraining* chosen{ FindTraining(m_TheaterUIStore.GetTrainings(), training) };

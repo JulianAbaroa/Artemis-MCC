@@ -14,6 +14,7 @@ export namespace DevTools::Viewer::Theater::State
     {
     private:
         using LoadedRuns = DevTools::Viewer::Theater::Type::LoadedRuns;
+        using SpeedPlan = DevTools::Viewer::Theater::Type::SpeedPlan;
         using TheaterControls = DevTools::Viewer::Theater::Type::TheaterControls;
         using TheaterHold = DevTools::Viewer::Theater::Type::TheaterHold;
         using TheaterLoadRequest = DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -60,6 +61,10 @@ export namespace DevTools::Viewer::Theater::State
         auto SetHold(const std::optional<TheaterHold>& hold) -> void;
         auto GetHold() const -> std::optional<TheaterHold>;
 
+        // The speeds of the video of the film that plays, null without them.
+        auto SetSpeedPlan(std::shared_ptr<const SpeedPlan> plan) -> void;
+        auto GetSpeedPlan() const -> std::shared_ptr<const SpeedPlan>;
+
         auto PublishStatus(TheaterStatus status) -> void;
         auto GetStatus() const -> TheaterStatus;
 
@@ -80,6 +85,7 @@ export namespace DevTools::Viewer::Theater::State
 
         TheaterControls m_Controls{};
         std::optional<TheaterHold> m_Hold{};
+        std::shared_ptr<const SpeedPlan> m_SpeedPlan{};
         TheaterStatus m_Status{};
         LoadedRuns m_Runs{};
         TheaterPlayback m_Playback{};

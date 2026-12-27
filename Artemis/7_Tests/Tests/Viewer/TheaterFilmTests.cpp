@@ -58,6 +58,7 @@ namespace
     using DevTools::Viewer::Theater::System::PidOfFile;
     using DevTools::Viewer::Theater::System::TheaterService;
     using DevTools::Viewer::Theater::Type::RunsMap;
+    using DevTools::Viewer::Theater::Type::SpeedPlan;
     using DevTools::Viewer::Theater::Type::TheaterControls;
     using DevTools::Viewer::Theater::Type::TheaterFilm;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
@@ -78,6 +79,7 @@ namespace
     using Common::Engine::Type::k_TicksPerSecond;
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
     using DevTools::Viewer::Theater::Type::k_FrameWait;
+    using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
     using DevTools::Viewer::Theater::Type::k_VideoRate;
     using Tests::Support::Theater::k_SceneMatch;
     using Tests::Support::Theater::k_ScenePeriod;
@@ -474,6 +476,53 @@ TEST(TheaterFilmTests, FrameByFrameEveryImageIsOneOfTheVideoHoweverLongItTakes)
     for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::microseconds{ 0 });
     EXPECT_LT(std::chrono::steady_clock::now() - start, k_FrameWait);
     EXPECT_TRUE(stage.m_Service.GetFilmTick()->IsOver);
+}
+
+TEST(TheaterFilmTests, AVideoGoesAtTheSpeedsOfItsPlanAndStaysAtItsEnd)
+{
+    const Film film{};
+    FilmStage stage{ film.Folder.Path };
+    constexpr float k_Asked{ 75.0f };
+    stage.m_Store.ChangeControls([](TheaterControls& each) {
+        each.VideoSeconds = k_Asked;
+        each.VideoRate = k_VideoRate;
+        // Neither the speed nor the loop count.
+        each.Speed = 7.0f;
+        each.IsLoop = true;
+    });
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = film.Match.string() });
+
+    // Without its plan, or with the one of another film or length, it waits where it is and does not hold the game.
+    ASSERT_TRUE(stage.Until([&]() { return stage.m_Store.GetPlayback().IsWaitingForPlan && stage.Seconds() == 0.0; }));
+    const double length{ stage.m_Store.GetPlayback().Length };
+    const SpeedPlan plan{ .MatchFile = film.Match, .VideoSeconds = k_Asked, .Points = { {}, { .Video = 0.5, .Film = 0.5 }, { .Video = 1.0, .Film = length } } };
+    SpeedPlan other{ plan };
+    other.VideoSeconds = 90.0f;
+    stage.m_Store.SetSpeedPlan(std::make_shared<const SpeedPlan>(other));
+    for (int image{ 0 }; image < 5; ++image) stage.Frame(std::chrono::milliseconds{ 2 });
+    const auto start{ std::chrono::steady_clock::now() };
+    for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::microseconds{ 0 });
+    EXPECT_LT(std::chrono::steady_clock::now() - start, k_FrameWait);
+    EXPECT_EQ(stage.Seconds(), 0.0);
+
+    // Every image is the one of its moment of the video, first at x1 and then faster.
+    stage.m_Store.SetSpeedPlan(std::make_shared<const SpeedPlan>(plan));
+    ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.0; }));
+    const double step{ 1.0 / static_cast<double>(k_VideoRate) };
+    double video{ stage.Seconds() };
+    ASSERT_LT(video, 0.4);
+    while (video + step < 1.0 - 1e-6)
+    {
+        stage.Frame(std::chrono::milliseconds{ 1 });
+        video += step;
+        ASSERT_NEAR(stage.Seconds(), video <= 0.5 ? video : std::lerp(0.5, length, (video - 0.5) * 2.0), 1e-6) << "second " << video;
+    }
+
+    ASSERT_TRUE(stage.Until([&]() { return stage.m_Service.GetFilmTick()->IsOver; }));
+    for (int image{ 0 }; image < 20; ++image) stage.Frame(std::chrono::milliseconds{ 1 });
+    EXPECT_EQ(stage.Seconds(), length);
+    EXPECT_NEAR(stage.m_Store.GetPlayback().VideoLength, 1.0 + k_VideoClosingSeconds, 1e-6);
+    EXPECT_NEAR(stage.m_Store.GetPlayback().VideoSeconds, 1.0, 1e-6);
 }
 
 TEST(TheaterFilmTests, FrameByFrameAGameThatStopsIsNotWaitedFor)

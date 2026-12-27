@@ -109,6 +109,12 @@ export namespace DevTools::Viewer::Theater::Type
     // The images per second of the video a film is recorded for frame by frame (TheaterControls::VideoRate).
     inline constexpr std::uint32_t k_VideoRate{ 60 };
 
+    // How long the video of a whole match may be asked to last, and by default, in seconds. At its end the last image stays for the closing, which is part of it.
+    inline constexpr float k_MinVideoSeconds{ 30.0f };
+    inline constexpr float k_MaxVideoSeconds{ 180.0f };
+    inline constexpr float k_DefaultVideoSeconds{ 75.0f };
+    inline constexpr float k_VideoClosingSeconds{ 3.0f };
+
     // Frame by frame, the longest an image of the game waits for its ghosts, and how often it asks for them meanwhile. Shorter than k_TickGapSeconds, so a wait does
     // not pass for a game that stopped.
     inline constexpr std::chrono::milliseconds k_FrameWait{ 250 };
@@ -272,6 +278,9 @@ export namespace DevTools::Viewer::Theater::Type
         // Of a film only: the images per second of the video it is recorded for, frame by frame. Each image of the game then moves the clock by one of the video, however
         // long it took, and waits for its ghosts, so the speed of the video does not depend on the one of the game. 0: the clock goes with the real time.
         std::uint32_t VideoRate{ 0 };
+        // Of a film only: the whole match goes by in a video of this many seconds, at the speeds of its SpeedPlan, and stays at its end whatever the loop says. The film
+        // waits where it is until its plan is there. 0: at Speed all the time.
+        float VideoSeconds{ 0.0f };
         // Starts again at the end of the longest run.
         bool IsLoop{ true };
         // The ghosts are drawn as engine objects. Off, none is drawn.
@@ -283,6 +292,25 @@ export namespace DevTools::Viewer::Theater::Type
         // The test of performance: how many times the runs are drawn, and the world units between two copies.
         std::uint32_t Copies{ 1 };
         float CopySpacing{ k_DefaultCopySpacing };
+    };
+
+    // Where the film is at a second of its video.
+    struct SpeedPoint
+    {
+        double Video{ 0.0 };
+        double Film{ 0.0 };
+    };
+
+    // How fast a film goes in each moment of a video of a given length (BOT6): fast where little happens and slow in its plays. It never changes once made.
+    struct SpeedPlan
+    {
+        // The .gmatch of the film, and the length asked with its closing.
+        std::filesystem::path MatchFile{};
+        float VideoSeconds{ 0.0f };
+        // The speed where nothing happens.
+        double FastSpeed{ 0.0 };
+        // In order, both going up, from 0 to the end of the film.
+        std::vector<SpeedPoint> Points{};
     };
 
     // Where the player is, published every frame.
@@ -313,6 +341,11 @@ export namespace DevTools::Viewer::Theater::Type
         std::uint64_t PoseBytes{ 0 };
         std::uint32_t BlocksWanted{ 0 };
         float BlocksPerSecond{ 0.0f };
+
+        // With a video of the whole match: the second of the video and the ones it takes with its closing, both 0 without one, and whether its plan is still being made.
+        double VideoSeconds{ 0.0 };
+        double VideoLength{ 0.0 };
+        bool IsWaitingForPlan{ false };
 
         // The clock waits because the game advances no ticks (IsGameTicking): the map loads, the menus of MCC or a pause.
         bool IsWaitingForGame{ false };

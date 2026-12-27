@@ -11,6 +11,8 @@ import DevTools.Viewer.Recap.Type;
 import DevTools.Viewer.Recap.State;
 import DevTools.Viewer.Recap.System;
 import DevTools.Viewer.Theater.Type;
+import DevTools.Viewer.Theater.State;
+import DevTools.Viewer.Theater.System;
 import Tests.Support.Log;
 import std;
 
@@ -41,24 +43,33 @@ namespace
     using DevTools::Viewer::Recap::System::MakeRecapFrame;
     using DevTools::Viewer::Recap::System::MakeRecapTracks;
     using DevTools::Viewer::Recap::System::MakeRibbon;
+    using DevTools::Viewer::Recap::System::MakeSpeedPlan;
     using DevTools::Viewer::Recap::System::PlayAt;
     using DevTools::Viewer::Recap::System::RecapReaderService;
     using DevTools::Viewer::Recap::System::ScoreAt;
     using DevTools::Viewer::Recap::System::ThinRibbon;
+    using DevTools::Viewer::Recap::System::VideoPlanService;
     using DevTools::Viewer::Recap::Type::RecapFlagSample;
     using DevTools::Viewer::Recap::Type::RecapFrame;
     using DevTools::Viewer::Recap::Type::RecapMatch;
+    using DevTools::Viewer::Recap::Type::RecapPlay;
     using DevTools::Viewer::Recap::Type::RecapPlayerSample;
     using DevTools::Viewer::Recap::Type::RecapSample;
     using DevTools::Viewer::Recap::Type::RecapTrack;
     using DevTools::Viewer::Recap::Type::RecapTrail;
     using DevTools::Viewer::Recap::Type::RibbonPoint;
     using DevTools::Viewer::Recap::Type::RibbonVertex;
+    using DevTools::Viewer::Theater::State::TheaterStore;
+    using DevTools::Viewer::Theater::System::FilmAt;
+    using DevTools::Viewer::Theater::System::VideoAt;
+    using DevTools::Viewer::Theater::Type::SpeedPlan;
     using DevTools::Viewer::Theater::Type::TheaterFilmTick;
 
     using Blam::Layout::MatchFile::Type::k_NoSlot;
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
     using DevTools::Viewer::Recap::Type::k_RibbonSides;
+    using DevTools::Viewer::Theater::Type::k_MaxFilmSpeed;
+    using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
 
     constexpr std::uint32_t k_Biped{ 0xE0010001 };
     constexpr float k_LongTrail{ 6000.0f };
@@ -547,6 +558,92 @@ TEST(RecapStoryTests, TheBestPlaysAreChosenApartFromEachOther)
     EXPECT_EQ(match.Plays[1].Label, "6 kills");
 }
 
+namespace
+{
+    // return: A match of that many minutes with a play in the middle.
+    auto LongMatch(std::uint32_t minutes) -> RecapMatch
+    {
+        const std::uint32_t middle{ minutes * 1800 };
+        return RecapMatch{ .Path = "a.gmatch", .FirstTick = 600, .LastTick = 600 + minutes * 3600, .Plays = { RecapPlay{ .FirstTick = 600 + middle, .LastTick = 600 + middle + 720 } } };
+    }
+}
+
+TEST(RecapVideoTests, TheVideoLastsWhatItIsAskedAndIsSlowInItsPlays)
+{
+    for (const float seconds : { 75.0f, 90.0f })
+    {
+        const RecapMatch match{ LongMatch(27) };
+        const SpeedPlan plan{ MakeSpeedPlan(match, seconds) };
+        ASSERT_FALSE(plan.Points.empty());
+        EXPECT_EQ(plan.MatchFile, match.Path);
+        EXPECT_EQ(plan.VideoSeconds, seconds);
+        // The last seconds are of the closing.
+        EXPECT_NEAR(plan.Points.back().Video, seconds - k_VideoClosingSeconds, 0.01);
+        EXPECT_DOUBLE_EQ(plan.Points.back().Film, 27.0 * 60.0);
+
+        const auto speedAt = [&plan](double film) -> double { return 0.2 / (VideoAt(plan, film + 0.1) - VideoAt(plan, film - 0.1)); };
+        EXPECT_NEAR(speedAt(100.0), plan.FastSpeed, 0.01);
+        EXPECT_NEAR(speedAt(27.0 * 30.0 + 6.0), 3.0, 0.1);
+        // Little by little: it is on the way at the edge of the play.
+        EXPECT_GT(speedAt(27.0 * 30.0), 4.0);
+        EXPECT_LT(speedAt(27.0 * 30.0), plan.FastSpeed * 0.6);
+
+        for (std::size_t i{ 1 }; i < plan.Points.size(); ++i)
+        {
+            ASSERT_GT(plan.Points[i].Video, plan.Points[i - 1].Video);
+            ASSERT_GT(plan.Points[i].Film, plan.Points[i - 1].Film);
+        }
+        for (const double film : { 0.0, 1.0, 812.3, 1000.0, 1620.0 }) EXPECT_NEAR(FilmAt(plan, VideoAt(plan, film)), film, 1e-6);
+        EXPECT_EQ(FilmAt(plan, -1.0), 0.0);
+        EXPECT_DOUBLE_EQ(FilmAt(plan, 1000.0), 27.0 * 60.0);
+    }
+
+    EXPECT_GT(MakeSpeedPlan(LongMatch(27), 75.0f).FastSpeed, MakeSpeedPlan(LongMatch(27), 90.0f).FastSpeed);
+}
+
+TEST(RecapVideoTests, AMatchTooLongOrTooShortGoesAsFastOrAsSlowAsItMay)
+{
+    const SpeedPlan tooLong{ MakeSpeedPlan(LongMatch(300), 75.0f) };
+    EXPECT_NEAR(tooLong.FastSpeed, k_MaxFilmSpeed, 0.01);
+    EXPECT_GT(tooLong.Points.back().Video, 72.0);
+
+    const SpeedPlan tooShort{ MakeSpeedPlan(LongMatch(1), 75.0f) };
+    EXPECT_NEAR(tooShort.FastSpeed, 1.0, 0.01);
+    EXPECT_NEAR(tooShort.Points.back().Video, 60.0, 0.1);
+
+    EXPECT_TRUE(MakeSpeedPlan(RecapMatch{}, 75.0f).Points.empty());
+    EXPECT_EQ(FilmAt(SpeedPlan{}, 3.0), 0.0);
+}
+
+TEST(RecapVideoTests, TheTheaterGetsThePlanOfItsFilmOnce)
+{
+    RecapStore recapStore{};
+    TheaterStore theaterStore{};
+    VideoPlanService service{ recapStore, theaterStore };
+    const TheaterFilmTick film{ .Load = 1, .MatchFile = "a.gmatch" };
+
+    // Not without a video asked, a film, or its match.
+    ASSERT_TRUE(recapStore.SetMatch(std::make_shared<const RecapMatch>(LongMatch(27)), recapStore.GetEngineStarts()));
+    service.Follow(film);
+    EXPECT_EQ(theaterStore.GetSpeedPlan(), nullptr);
+    theaterStore.ChangeControls([](auto& each) { each.VideoSeconds = 75.0f; });
+    service.Follow(std::nullopt);
+    service.Follow(TheaterFilmTick{ .Load = 1, .MatchFile = "b.gmatch" });
+    EXPECT_EQ(theaterStore.GetSpeedPlan(), nullptr);
+
+    service.Follow(film);
+    const auto plan{ theaterStore.GetSpeedPlan() };
+    ASSERT_NE(plan, nullptr);
+    service.Follow(film);
+    EXPECT_EQ(theaterStore.GetSpeedPlan(), plan);
+
+    // Another length is another plan.
+    theaterStore.ChangeControls([](auto& each) { each.VideoSeconds = 90.0f; });
+    service.Follow(film);
+    ASSERT_NE(theaterStore.GetSpeedPlan(), plan);
+    EXPECT_EQ(theaterStore.GetSpeedPlan()->VideoSeconds, 90.0f);
+}
+
 TEST(RecapStoreTests, AMatchTakenOutlivesTheOneThatReplacesIt)
 {
     RecapStore store{};
@@ -761,6 +858,7 @@ TEST(DISABLED_RecapMeasure, TheMatchesOfThisPc)
         const auto score{ ScoreAt(match, match.LastTick) };
         std::cout << std::format("{} deaths {} routes {} kills {} {} dead {} {} made {:.0f} ms, frame {:.3f} ms, dots {}\n", file.Name, match.Deaths.size(), match.Routes.size(), score.Kills[0], score.Kills[1],
             score.Deaths[0], score.Deaths[1], made.count(), frames.count() / 1000.0, drawn);
+        std::cout << std::format("    x{:.1f} for 75 s, x{:.1f} for 90 s\n", MakeSpeedPlan(match, 75.0f).FastSpeed, MakeSpeedPlan(match, 90.0f).FastSpeed);
         for (const auto& play : match.Plays) std::cout << std::format("    {:.1f} {}\n", static_cast<double>(play.FirstTick) / 3600.0, play.Label);
     }
 }

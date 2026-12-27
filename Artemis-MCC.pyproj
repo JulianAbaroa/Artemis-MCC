@@ -54,6 +54,7 @@
     <Compile Include="Tools\presets.py" />
     <Compile Include="Tools\tickchecks.py" />
     <Compile Include="Tools\tickdump.py" />
+    <Compile Include="Tools\video.py" />
     <Compile Include="Tools\livechat.py" />
     <Compile Include="Tools\start_training.py" />
     <Compile Include="Tools\read_timings.py" />
@@ -153,6 +154,7 @@
     <Compile Include="Tools\Tests\test_variant_layout.py" />
     <Compile Include="Tools\Tests\test_tools.py" />
     <Compile Include="Tools\Tests\test_training.py" />
+    <Compile Include="Tools\Tests\test_video.py" />
     <Compile Include="Tools\Tests\test_path_field.py" />
     <Compile Include="Tools\Tests\test_stuck.py" />
     <Compile Include="Tools\Tests\test_ppo_memory.py" />

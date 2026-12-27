@@ -35,6 +35,8 @@ namespace
     using DevTools::Viewer::Theater::Type::FilmMatch;
     using DevTools::Viewer::Theater::Type::FilmProbe;
     using DevTools::Viewer::Theater::Type::FilmRuns;
+    using DevTools::Viewer::Theater::Type::SpeedPlan;
+    using DevTools::Viewer::Theater::Type::SpeedPoint;
     using DevTools::Viewer::Theater::Type::TheaterFilm;
 
     namespace MatchPlayerBit = Blam::Layout::MatchFile::Type::MatchPlayerBit;
@@ -52,6 +54,19 @@ namespace
 
     // The part of the players of a sample that must be in their place in a match for it to be the one of the film.
     constexpr double k_FilmBodiesFraction{ 0.75 };
+
+    // return: What the points have in one of their numbers where the other one is that much, the first or the last of them outside, and 0 without points.
+    auto Interpolate(std::span<const SpeedPoint> points, double at, double SpeedPoint::* from, double SpeedPoint::* to) -> double
+    {
+        if (points.empty()) return 0.0;
+
+        const auto next{ std::ranges::upper_bound(points, at, {}, from) };
+        if (next == points.begin()) return points.front().*to;
+        if (next == points.end()) return points.back().*to;
+
+        const SpeedPoint& last{ *std::prev(next) };
+        return std::lerp(last.*to, (*next).*to, (at - last.*from) / ((*next).*from - last.*from));
+    }
 
     auto ReadMatchFile(const std::filesystem::path& path) -> std::optional<MatchReading>
     {
@@ -310,6 +325,16 @@ namespace DevTools::Viewer::Theater::System
     {
         const double length{ static_cast<double>(film.LastTick - (std::min)(film.FirstTick, film.LastTick)) };
         return film.FirstTick + static_cast<std::uint32_t>(std::clamp(seconds * static_cast<double>(k_TicksPerSecond), 0.0, length));
+    }
+
+    auto FilmAt(const SpeedPlan& plan, double video) -> double
+    {
+        return Interpolate(plan.Points, video, &SpeedPoint::Video, &SpeedPoint::Film);
+    }
+
+    auto VideoAt(const SpeedPlan& plan, double film) -> double
+    {
+        return Interpolate(plan.Points, film, &SpeedPoint::Film, &SpeedPoint::Video);
     }
 
     auto ReadFilmMap(const std::filesystem::path& matchFile) -> std::string

@@ -40,6 +40,12 @@ export namespace DevTools::Viewer::Theater::System
     // return: The tick of the film at a second of the clock, not past its last one.
     auto FilmTickAt(const DevTools::Viewer::Theater::Type::TheaterFilm& film, double seconds) -> std::uint32_t;
 
+    // return: The second of the film a video is at, the end of the film past the one of the video, and 0 without points.
+    auto FilmAt(const DevTools::Viewer::Theater::Type::SpeedPlan& plan, double video) -> double;
+
+    // return: The second of the video that shows a second of the film: the inverse of FilmAt.
+    auto VideoAt(const DevTools::Viewer::Theater::Type::SpeedPlan& plan, double film) -> double;
+
     // return: The name of the map variant a film was played on, empty when the file cannot be read or does not say it.
     auto ReadFilmMap(const std::filesystem::path& matchFile) -> std::string;
 }

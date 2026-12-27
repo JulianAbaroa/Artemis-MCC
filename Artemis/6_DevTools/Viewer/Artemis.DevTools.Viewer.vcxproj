@@ -215,6 +215,8 @@
     <ClCompile Include="Recap\System\RecapTracks.ixx" />
     <ClCompile Include="Recap\System\RecapStory.cpp" />
     <ClCompile Include="Recap\System\RecapStory.ixx" />
+    <ClCompile Include="Recap\System\RecapVideo.cpp" />
+    <ClCompile Include="Recap\System\RecapVideo.ixx" />
     <ClCompile Include="Recap\Type\DevTools.Viewer.Recap.Type.ixx" />
     <ClCompile Include="Roster\System\RosterOrder.cpp" />
     <ClCompile Include="Roster\System\RosterOrder.ixx" />

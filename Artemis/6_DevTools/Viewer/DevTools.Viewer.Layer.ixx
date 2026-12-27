@@ -111,6 +111,7 @@ export namespace DevTools::Viewer
         using HudService = DevTools::Viewer::Hud::System::HudService;
         using LabelService = DevTools::Viewer::Hud::System::LabelService;
         using RecapReaderService = DevTools::Viewer::Recap::System::RecapReaderService;
+        using VideoPlanService = DevTools::Viewer::Recap::System::VideoPlanService;
         using RecapService = DevTools::Viewer::Hud::System::RecapService;
         using AgentStripService = DevTools::Viewer::Hud::System::AgentStripService;
         using InspectorService = DevTools::Viewer::Inspector::System::InspectorService;
@@ -149,6 +150,7 @@ export namespace DevTools::Viewer
             m_AgentStripService(m_SceneService, m_OptionsStore, m_SelectionStore),
             m_InspectorService(m_SceneService, m_CollidableStore, m_SelectionStore, engine.m_PlayerActionStore, engine.m_BotStore),
             m_RecapReaderService(service.m_Log, service.m_SettingsStore, m_RecapStore),
+            m_VideoPlanService(m_RecapStore, m_TheaterStore),
             m_RecapService(m_RecapStore, m_SceneService, m_CameraService, m_OptionsStore)
         {
             auto& lifecycle = engine.m_LifecycleService;
@@ -187,6 +189,7 @@ export namespace DevTools::Viewer
                 // The match of the film the theater plays is the one of the recap, at the tick of the ghosts in this image.
                 const auto film{ m_TheaterService.GetFilmTick() };
                 m_RecapReaderService.FollowTheater(film);
+                m_VideoPlanService.Follow(film);
                 m_DirectorStore.SetMapName(ResolveMapName(engine.m_MapVariantService.GetActiveName(), engine.m_MatchConfigService.GetStartConfigName()),
                     m_RecapStore.GetMapVariant());
                 m_DirectorStore.SetMatchId(engineStarts);
@@ -352,6 +355,7 @@ export namespace DevTools::Viewer
         AgentStripService m_AgentStripService;
         InspectorService m_InspectorService;
         RecapReaderService m_RecapReaderService;
+        VideoPlanService m_VideoPlanService;
         RecapService m_RecapService;
     };
 }

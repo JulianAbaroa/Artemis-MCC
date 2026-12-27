@@ -574,7 +574,13 @@
     <ClCompile Include="Recap\System\RecapStory.cpp">
       <Filter>Recap\System</Filter>
     </ClCompile>
+    <ClCompile Include="Recap\System\RecapVideo.cpp">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
     <ClCompile Include="Recap\System\RecapStory.ixx">
+      <Filter>Recap\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Recap\System\RecapVideo.ixx">
       <Filter>Recap\System</Filter>
     </ClCompile>
     <ClCompile Include="Recap\Type\DevTools.Viewer.Recap.Type.ixx">

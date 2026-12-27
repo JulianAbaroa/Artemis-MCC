@@ -1,4 +1,5 @@
 module DevTools.Viewer.Theater.System;
+import :Film;
 import :Library;
 import :Pool;
 import :Windows;
@@ -17,7 +18,9 @@ namespace
 {
     using Engine::Render::DrawCapture::Type::GhostFrame;
     using DevTools::Viewer::Theater::Type::LoadedRuns;
+    using DevTools::Viewer::Theater::Type::SpeedPlan;
     using DevTools::Viewer::Theater::Type::TheaterControls;
+    using DevTools::Viewer::Theater::Type::TheaterFilm;
     using DevTools::Viewer::Theater::Type::TheaterHold;
     using DevTools::Viewer::Theater::Type::TheaterLibrary;
     using DevTools::Viewer::Theater::Type::TheaterLoadRequest;
@@ -55,6 +58,7 @@ namespace
     using DevTools::Viewer::Theater::Type::k_MaxSpeed;
     using DevTools::Viewer::Theater::Type::k_MinSpeed;
     using DevTools::Viewer::Theater::Type::k_PosesFolderName;
+    using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
 
     // The longest time of a frame that counts: a hitch (a load, a breakpoint) does not jump the runs forward.
     constexpr double k_MaxFrameSeconds{ 0.25 };
@@ -68,6 +72,9 @@ namespace
 
     // The seconds between two takes of the rate of decoded blocks.
     constexpr double k_RateSeconds{ 1.0 };
+
+    // The speed of a video is taken over this much of it, in seconds.
+    constexpr double k_SpeedSeconds{ 0.05 };
 
     constexpr double k_BytesPerMegabyte{ 1048576.0 };
 
@@ -280,6 +287,17 @@ namespace DevTools::Viewer::Theater::System
         const std::optional<TheaterHold> hold{ m_TheaterStore.GetHold() };
         if (hold) controls = ApplyHold(*hold, controls);
 
+        // A video of the whole film goes at the speeds of its plan and ends once, and a mark of the director with a speed rules over it.
+        const std::optional<TheaterFilm>& film{ m_Library->Summary.Film };
+        const bool isVideo{ film && controls.VideoSeconds > 0.0f && !(hold && hold->Speed) };
+        std::shared_ptr<const SpeedPlan> plan{};
+        if (isVideo)
+        {
+            controls.IsLoop = false;
+            plan = m_TheaterStore.GetSpeedPlan();
+            if (plan && (plan->Points.empty() || plan->MatchFile != film->MatchFile || plan->VideoSeconds != controls.VideoSeconds)) plan.reset();
+        }
+
         const double length{ PlaybackLength(m_Library->Summary, controls.IsRealTime) };
         std::optional<double> seek{ m_TheaterStore.TakeSeekRequest() };
         if (hold && hold->Serial != m_HoldSerial)
@@ -295,7 +313,7 @@ namespace DevTools::Viewer::Theater::System
         }
 
         m_Clock.IsPaused = controls.IsPaused;
-        const bool isFilm{ m_Library->Summary.Film.has_value() };
+        const bool isFilm{ film.has_value() };
         m_Clock.Speed = std::clamp(static_cast<double>(controls.Speed), static_cast<double>(k_MinSpeed), static_cast<double>(isFilm ? k_MaxFilmSpeed : k_MaxSpeed));
 
         // Frame by frame every step is one image of the video, whatever the game and the player take.
@@ -303,10 +321,28 @@ namespace DevTools::Viewer::Theater::System
         if (isFrameByFrame) realSeconds = 1.0 / static_cast<double>(controls.VideoRate);
         const auto advance = [&](const TheaterClock& clock, double stepSeconds) -> TheaterClock
         {
-            TheaterClock moved{ WrapClock(Blam::Runtime::Theater::System::Advance(clock, stepSeconds), length, controls.IsLoop) };
+            TheaterClock moved{ clock };
+            if (!isVideo) moved = Blam::Runtime::Theater::System::Advance(clock, stepSeconds);
+            else if (plan && !clock.IsPaused)
+            {
+                const double video{ VideoAt(*plan, clock.Seconds) + stepSeconds };
+                // note: The poses may go on a little after the last sample of the match, and the video ends with both.
+                moved = Blam::Runtime::Theater::System::Seek(clock, video >= plan->Points.back().Video ? length : FilmAt(*plan, video));
+            }
+            moved = WrapClock(moved, length, controls.IsLoop);
             if (hold && hold->StopSeconds) moved.Seconds = (std::min)(moved.Seconds, *hold->StopSeconds);
             return moved;
         };
+
+        // The speed of a video is the one of the place it is at, and it reads ahead what its next seconds need, which may go much faster.
+        double lead{ k_ReadAheadSeconds * m_Clock.Speed };
+        if (plan)
+        {
+            const double video{ VideoAt(*plan, seek.value_or(m_Clock.Seconds)) };
+            const double from{ (std::min)(video, plan->Points.back().Video - k_SpeedSeconds) };
+            m_Clock.Speed = std::clamp((FilmAt(*plan, from + k_SpeedSeconds) - FilmAt(*plan, from)) / k_SpeedSeconds, static_cast<double>(k_MinSpeed), static_cast<double>(k_MaxFilmSpeed));
+            lead = FilmAt(*plan, video + k_ReadAheadSeconds) - FilmAt(*plan, video);
+        }
 
         // The clock of this frame. It is kept only when every run inside its time holds the blocks of it (below): while a window waits for its poses the clock stays.
         // note: A seek moves the clock while the game waits too, so the ghosts can be placed before the match starts.
@@ -331,7 +367,6 @@ namespace DevTools::Viewer::Theater::System
         if (m_IsPlanDue || isFar || m_Windows.IsPlanStale() || isWaitDue || m_IsPlannedRealTime != controls.IsRealTime || m_IsPlannedLoop != controls.IsLoop ||
             m_PlannedUpdates != controls.Updates)
         {
-            const double lead{ k_ReadAheadSeconds * m_Clock.Speed };
             const auto place{ [&](double clock, std::vector<std::optional<double>>& places)
                 {
                     places.assign(runCount, std::nullopt);
@@ -463,6 +498,12 @@ namespace DevTools::Viewer::Theater::System
         playback.Seconds = m_Clock.Seconds;
         playback.Length = length;
         playback.IsWaitingForGame = !isGameTicking;
+        playback.IsWaitingForPlan = isVideo && !plan;
+        if (plan)
+        {
+            playback.VideoSeconds = VideoAt(*plan, m_Clock.Seconds);
+            playback.VideoLength = plan->Points.back().Video + k_VideoClosingSeconds;
+        }
         playback.PoseBytes = m_Windows.HeldBytes();
         playback.BlocksWanted = stats.QueuedRequired + stats.QueuedPrefetch + stats.InFlight;
         playback.BlocksPerSecond = m_BlocksPerSecond;
@@ -590,6 +631,7 @@ namespace DevTools::Viewer::Theater::System
         {
             each.Speed = asked.Speed;
             each.VideoRate = asked.VideoRate;
+            each.VideoSeconds = 0.0f;
             each.IsPaused = false;
             // A film shorter than the step starts again.
             each.IsLoop = true;
@@ -629,6 +671,7 @@ namespace DevTools::Viewer::Theater::System
             {
                 each.Speed = m_ControlsBeforeMeasurement.Speed;
                 each.VideoRate = m_ControlsBeforeMeasurement.VideoRate;
+                each.VideoSeconds = m_ControlsBeforeMeasurement.VideoSeconds;
                 each.IsPaused = m_ControlsBeforeMeasurement.IsPaused;
                 each.IsLoop = m_ControlsBeforeMeasurement.IsLoop;
                 each.IsShowGhosts = m_ControlsBeforeMeasurement.IsShowGhosts;

@@ -20,6 +20,11 @@ import DevTools.Workbench.Theater.State;
 import DevTools.Workbench.Bench.State;
 import std;
 
+namespace
+{
+    using DevTools::Viewer::Theater::Type::k_DefaultVideoSeconds;
+}
+
 export namespace DevTools::Workbench::Theater::System
 {
     // The Theater tab of the launcher (Teatro v2): pick a training of the runs folder and the recorded configuration of its map (by default the one its runs
@@ -97,6 +102,10 @@ export namespace DevTools::Workbench::Theater::System
         // The last hide the theater asked for the bot of its launch (DecideBotHide), so it only replaces its own.
         ObjectHide m_BotHide{};
 
+        // The seconds asked for the video, and when it starts while it waits for the panel to be closed.
+        float m_VideoSeconds{ k_DefaultVideoSeconds };
+        std::optional<std::chrono::steady_clock::time_point> m_VideoStart{};
+
         // The maps the theater put in the engine in the match that runs, let go once it is destroyed (DecideMapCleanup).
         TheaterMapNote m_MapNote{};
 
@@ -117,6 +126,12 @@ export namespace DevTools::Workbench::Theater::System
 
         // Draws Play or Stop, where the Play is and why it stopped.
         auto DrawPlay() -> void;
+
+        // Draws the video of the whole match of a film: how long it lasts, its start and where it is.
+        auto DrawVideo() -> void;
+
+        // Lets the film go once the wait before its video is over (k_VideoWait).
+        auto StepVideo() -> void;
 
         // Draws the controls of the player and the runs, once they are loaded.
         auto DrawPlayback() -> void;

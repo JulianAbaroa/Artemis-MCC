@@ -690,7 +690,13 @@
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapStory.cpp">
       <Filter>Viewer</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapVideo.cpp">
+      <Filter>Viewer</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapStory.ixx">
+      <Filter>Viewer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\6_DevTools\Viewer\Recap\System\RecapVideo.ixx">
       <Filter>Viewer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\6_DevTools\Viewer\Recap\Type\DevTools.Viewer.Recap.Type.ixx">
