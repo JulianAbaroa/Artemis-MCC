@@ -1,6 +1,7 @@
 export module Engine.Render.DrawCapture.System:GhostLooks;
 
 import Engine.Render.DrawCapture.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 export namespace Engine::Render::DrawCapture::System
@@ -38,6 +39,14 @@ export namespace Engine::Render::DrawCapture::System
 
     // return: Whether two copies of a datum have the same regions and change colors. The game moves and writes the datums while they are copied, so a look is copied twice.
     auto IsSameLook(std::span<const std::uint8_t> first, std::span<const std::uint8_t> second) -> bool;
+
+    // Copies the change colors and the regions of an appearance over the ones of a datum, each block only when both have the same size: the engine takes the count of
+    // regions from the datum and looks each one up in the model without a check (A24), so a block of another size is of another model.
+    // return: Whether the change colors were copied.
+    auto WriteAppearance(const Blam::Layout::Pose::Type::PoseAppearance& appearance, std::span<std::uint8_t> datum) -> bool;
+
+    // return: What tells the look of an object from the ones of the other objects of its definition and team: its look, or the key of its appearance in a film.
+    auto LookKeyOf(const Engine::Render::DrawCapture::Type::GhostObject& object) -> std::uint32_t;
 
     // return: Whose ghosts are drawn: the ones of the theater while it is on (nobody's when their drawing is off), also while it has none to show, else the actors.
     // param isTheaterOn: The theater has runs loaded, or ghosts still in its last frame.

@@ -895,7 +895,12 @@ export namespace Engine::Render::DrawCapture::Type
         // BOT3 A2: an object of a film that no player has (a vehicle, a weapon on the ground, a crate, a flag). The map has few of each model or none, so its
         // datum is also taken from an object the camera does not see (LooseObject). It is drawn alone, whole and in every frame.
         bool IsLoose{ false };
+        // BOT7 3: the change colors and the regions the object had in the film (its armor, its damage), written over the ones of its datum. Null leaves them.
+        std::shared_ptr<const Blam::Layout::Pose::Type::PoseBlockAppearance> Appearance{};
     };
+
+    // The bit that keeps the keys of the appearances apart from the ids of the looks (LookKeyOf).
+    inline constexpr std::uint32_t k_AppearanceKeyBit{ 1u << 31 };
 
     // One ghost: the objects of one run at the instant of the frame (its biped, its weapons and armor ability, the object it rides) and the team of its player
     // (the values of Common::Team::Type::Team), which decides its color.

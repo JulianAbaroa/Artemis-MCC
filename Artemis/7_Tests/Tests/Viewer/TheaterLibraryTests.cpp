@@ -27,6 +27,7 @@ namespace
     using Common::Semantic::Type::FlagState;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
     using Blam::Layout::Pose::Type::PoseBlock;
+    using Blam::Layout::Pose::Type::PoseBlockAppearance;
     using Blam::Layout::Pose::Type::PoseBlockInfo;
     using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseObject;
@@ -34,6 +35,7 @@ namespace
     using Blam::Layout::Pose::Type::PoseReaderState;
     using Blam::Layout::Pose::Type::QuantizedPoseFrame;
     using Blam::Layout::Pose::Type::QuantizedPoseObject;
+    using Blam::Layout::Pose::Type::QuantizedRotation;
     using Blam::Layout::Pose::Type::PoseRole;
     using Blam::Runtime::Theater::Type::Clock::TheaterClock;
     using Blam::Runtime::Theater::Type::Index::IndexEntry;
@@ -44,6 +46,7 @@ namespace
     using Blam::Runtime::Theater::Type::Run::RunOutcome;
     using Blam::Runtime::Theater::Type::Run::RunPhase;
     using Blam::Runtime::Theater::Type::Run::RunSample;
+    using Blam::Runtime::Theater::Type::Run::RunScope;
     using Blam::Runtime::Theater::Type::Run::RunShare;
     using DevTools::Viewer::Theater::State::TheaterStore;
     using DevTools::Viewer::Theater::State::TheaterWindowStore;
@@ -662,6 +665,33 @@ TEST(TheaterLibraryTests, AFilledFrameHoldsTheRepeatedGhostsAndKeepsItsMemory)
     none.Add(RunPhase::Missing, {});
     FillGhosts(none.Instants, 4, 1.0f, pool, frame);
     EXPECT_TRUE(frame.Ghosts.empty());
+}
+
+TEST(TheaterLibraryTests, TheObjectsOfAFilmKeepTheirAppearanceAndTheOnesOfATrainingHaveNone)
+{
+    const auto appearance{ std::make_shared<const PoseBlockAppearance>(PoseBlockAppearance{ .Key = 7 }) };
+    const std::array<std::array<std::int32_t, 3>, 2> positions{};
+    const std::array<QuantizedRotation, 2> rotations{};
+    const PoseBlockObject dressed{ .DefinitionIndex = 1, .Positions = positions, .Rotations = rotations, .Appearance = &appearance };
+    const PoseBlockObject plain{ .DefinitionIndex = 2, .Positions = positions, .Rotations = rotations };
+    const std::array<const PoseBlockObject*, 2> objects{ &dressed, &plain };
+    const RunSample sample{ .Objects = objects };
+
+    // The same frame is filled each time, so what an object had before is written again.
+    TheaterPool pool{ 2 };
+    GhostFrame frame{};
+    for (const RunScope scope : { RunScope::FilmPlayer, RunScope::Agent, RunScope::FilmWorld })
+    {
+        const std::array<RunInstant, 1> instants{ RunInstant{ .Phase = RunPhase::Playing, .Sample = &sample, .Scope = scope } };
+        FillGhosts(instants, 2, 1.0f, pool, frame);
+        ASSERT_EQ(frame.Ghosts.size(), 2u);
+        for (const GhostPose& ghost : frame.Ghosts)
+        {
+            ASSERT_EQ(ghost.Objects.size(), 2u);
+            EXPECT_EQ(ghost.Objects[0].Appearance, scope == RunScope::Agent ? nullptr : appearance);
+            EXPECT_EQ(ghost.Objects[1].Appearance, nullptr);
+        }
+    }
 }
 
 TEST(TheaterLibraryTests, AMeasurementAsksTheCopiesThatReachItsGhosts)

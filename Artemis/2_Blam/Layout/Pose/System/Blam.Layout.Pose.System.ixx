@@ -65,6 +65,6 @@ export namespace Blam::Layout::Pose::System
     // the block does not match its index, zstd refuses it (also the checksum), or its content is out of range. Never throws on bad data.
     auto ReadBlock(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlockResult;
 
-    // Reads a block as ReadBlock into the arrays of a PoseBlock, without the appearances: the same frames, objects and values, and the same Reason when it cannot.
+    // Reads a block as ReadBlock into the arrays of a PoseBlock, each appearance once: the same frames, objects and values, and the same Reason when it cannot.
     auto ReadPoses(std::istream& stream, const Type::PoseReaderState& state, std::size_t blockIndex) -> Type::PoseBlock;
 }

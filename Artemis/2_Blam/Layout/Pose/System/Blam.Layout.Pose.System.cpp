@@ -4,6 +4,7 @@ module;
 
 module Blam.Layout.Pose.System;
 
+import Common.Hash.System;
 import Common.Math.System;
 import Common.Stream.System;
 import Blam.Layout.Object.Type;
@@ -11,6 +12,7 @@ import std;
 
 namespace
 {
+    using Common::Hash::System::Fnv1a64;
     using Common::Stream::System::ReadRaw;
     using Common::Stream::System::ReadValue;
     using Common::Stream::System::WriteRaw;
@@ -21,6 +23,7 @@ namespace
     using Blam::Layout::Object::Type::Constant::k_RegionBlockMaxSize;
     using Blam::Layout::Pose::Type::PoseAppearance;
     using Blam::Layout::Pose::Type::PoseBlock;
+    using Blam::Layout::Pose::Type::PoseBlockAppearance;
     using Blam::Layout::Pose::Type::PoseBlockFrame;
     using Blam::Layout::Pose::Type::PoseBlockObject;
     using Blam::Layout::Pose::Type::PoseBlockHeader;
@@ -809,14 +812,31 @@ namespace
         return result;
     }
 
-    // Where the nodes of an object of a PoseBlock are in its arrays. Its spans are set once the arrays stop growing.
+    // Where the nodes and the appearance of an object of a PoseBlock are in its arrays. Its spans are set once the arrays stop growing.
     struct ObjectExtent
     {
         std::size_t FirstNode{};
         std::size_t NodeCount{};
         std::size_t FirstScale{};
         std::size_t ScaleCount{};
+        std::optional<std::uint32_t> Appearance{};
     };
+
+    // Finds an appearance among the ones of a block, or adds it.
+    // param known: The place of each one by the hash of its bytes.
+    // return: Its place.
+    auto PlaceAppearance(PoseAppearance&& appearance, PoseBlock& block, std::unordered_map<std::uint64_t, std::uint32_t>& known) -> std::uint32_t
+    {
+        const std::uint64_t hash{ Fnv1a64(appearance.Regions, Fnv1a64(appearance.Colors)) };
+        const auto found{ known.find(hash) };
+        if (found != known.end() && block.Appearances[found->second]->Value == appearance) return found->second;
+
+        const auto place{ static_cast<std::uint32_t>(block.Appearances.size()) };
+        const auto key{ static_cast<std::uint32_t>(hash ^ (hash >> 32)) };
+        block.Appearances.push_back(std::make_shared<const PoseBlockAppearance>(PoseBlockAppearance{ .Value = std::move(appearance), .Key = key }));
+        known.insert_or_assign(hash, place);
+        return place;
+    }
 
     // As DecodeBlock and DecodeObject, with the same order of reads and checks, straight into the arrays of the block. The difference with the
     // previous frame reads the previous object from those same arrays.
@@ -853,6 +873,7 @@ namespace
         extents.reserve(objectEstimate);
         std::vector<std::size_t> objectCounts{};
         objectCounts.reserve(info.FrameCount);
+        std::unordered_map<std::uint64_t, std::uint32_t> known{};
 
         std::size_t previousFirst{ 0 };
         std::size_t previousCount{ 0 };
@@ -916,8 +937,8 @@ namespace
                     block.Scales.resize(frameFirstScale);
                 }
 
-                const ObjectExtent extent{ .FirstNode = block.Positions.size(), .NodeCount = nodeCount, .FirstScale = block.Scales.size(),
-                    .ScaleCount = (flags & PoseFlag::k_Scale) != 0 ? nodeCount : 0 };
+                ObjectExtent extent{ .FirstNode = block.Positions.size(), .NodeCount = nodeCount, .FirstScale = block.Scales.size(),
+                    .ScaleCount = (flags & PoseFlag::k_Scale) != 0 ? nodeCount : 0, .Appearance = before.Appearance };
                 block.Positions.resize(extent.FirstNode + nodeCount);
                 block.Rotations.resize(extent.FirstNode + nodeCount);
 
@@ -973,13 +994,12 @@ namespace
 
                 if ((flags & PoseFlag::k_Appearance) != 0)
                 {
-                    // Colors and regions: checked and skipped.
-                    for (int part{ 0 }; part < 2; ++part)
+                    PoseAppearance appearance{};
+                    if (!TakeAppearanceBlock(appearances, appearance.Colors) || !TakeAppearanceBlock(appearances, appearance.Regions))
                     {
-                        const std::uint16_t size{ appearances.Value<std::uint16_t>() };
-                        if (size > k_RegionBlockMaxSize) return FailPoses(CorruptFrame(frameIndex, "an appearance too large"));
-                        appearances.Take(size);
+                        return FailPoses(CorruptFrame(frameIndex, "an appearance too large"));
                     }
+                    extent.Appearance = PlaceAppearance(std::move(appearance), block, known);
                 }
 
                 block.Objects.push_back(object);
@@ -1001,6 +1021,7 @@ namespace
             object.Positions = std::span{ block.Positions }.subspan(extent.FirstNode, extent.NodeCount);
             object.Rotations = std::span{ block.Rotations }.subspan(extent.FirstNode, extent.NodeCount);
             object.Scales = std::span{ block.Scales }.subspan(extent.FirstScale, extent.ScaleCount);
+            if (extent.Appearance) object.Appearance = &block.Appearances[*extent.Appearance];
         }
 
         std::size_t firstObject{ 0 };

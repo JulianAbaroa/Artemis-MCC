@@ -6,22 +6,26 @@ import Common.Engine.Type;
 import Common.Hash.System;
 import Engine.Render.DrawCapture.Type;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 namespace
 {
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::GhostLook;
+    using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::GhostSource;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseAppearance;
 
     using Common::Engine::Type::k_NoHandle;
     using Common::Hash::System::Crc32;
     using Common::Hash::System::Fnv1a64;
+    using Engine::Render::DrawCapture::Type::k_AppearanceKeyBit;
     using Engine::Render::DrawCapture::Type::k_LookExtension;
     using Engine::Render::DrawCapture::Type::k_LookMagic;
     using Engine::Render::DrawCapture::Type::k_LookVersion;
@@ -196,6 +200,26 @@ namespace Engine::Render::DrawCapture::System
                 BlockOf(second, ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset)) &&
             std::ranges::equal(BlockOf(first, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset),
                 BlockOf(second, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset));
+    }
+
+    auto WriteAppearance(const PoseAppearance& appearance, std::span<std::uint8_t> datum) -> bool
+    {
+        const auto write = [datum](std::span<const std::uint8_t> bytes, std::size_t sizeOffset, std::size_t offsetOffset) -> bool
+        {
+            const std::span<const std::uint8_t> held{ BlockOf(datum, sizeOffset, offsetOffset) };
+            if (held.empty() || held.size() != bytes.size()) return false;
+
+            std::ranges::copy(bytes, datum.begin() + (held.data() - datum.data()));
+            return true;
+        };
+
+        write(appearance.Regions, ObjeOffset::k_RegionStateSize, ObjeOffset::k_RegionStateOffset);
+        return write(appearance.Colors, ObjeOffset::k_Block188Size, ObjeOffset::k_Block188Offset);
+    }
+
+    auto LookKeyOf(const GhostObject& object) -> std::uint32_t
+    {
+        return object.Appearance ? object.Appearance->Key | k_AppearanceKeyBit : object.Look;
     }
 
     auto ChooseGhostSource(bool isTheaterOn, bool isDrawingTheater, std::size_t actors) -> GhostSource

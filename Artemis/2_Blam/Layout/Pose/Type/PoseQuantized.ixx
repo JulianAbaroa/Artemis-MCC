@@ -70,8 +70,15 @@ export namespace Blam::Layout::Pose::Type
         friend auto operator==(const QuantizedPoseFrame&, const QuantizedPoseFrame&) -> bool = default;
     };
 
-    // An object of a PoseBlock: the values of a QuantizedPoseObject, without its appearance, with its nodes in the arrays of the block.
-    // note: Its spans point into the block and are good while the block lives.
+    // An appearance of a PoseBlock, once for all the objects that have it, and a number made of its bytes: equal appearances have the same one in every block.
+    struct PoseBlockAppearance
+    {
+        PoseAppearance Value{};
+        std::uint32_t Key{};
+    };
+
+    // An object of a PoseBlock: the values of a QuantizedPoseObject, with its nodes and its appearance in the arrays of the block.
+    // note: Its spans and its pointer point into the block and are good while the block lives.
     struct PoseBlockObject
     {
         std::uint32_t Handle{};
@@ -85,6 +92,8 @@ export namespace Blam::Layout::Pose::Type
         std::span<const std::array<std::int32_t, 3>> Positions{};
         std::span<const QuantizedRotation> Rotations{};
         std::span<const float> Scales{};
+        // The last appearance the object had, null when the file has none of it. It is shared, so who draws the object can keep it after the block.
+        const std::shared_ptr<const PoseBlockAppearance>* Appearance{ nullptr };
     };
 
     // A frame of a PoseBlock. Its map is the one of the PoseBlockInfo.
@@ -115,5 +124,6 @@ export namespace Blam::Layout::Pose::Type
         std::vector<std::array<std::int32_t, 3>> Positions{};
         std::vector<QuantizedRotation> Rotations{};
         std::vector<float> Scales{};
+        std::vector<std::shared_ptr<const PoseBlockAppearance>> Appearances{};
     };
 }

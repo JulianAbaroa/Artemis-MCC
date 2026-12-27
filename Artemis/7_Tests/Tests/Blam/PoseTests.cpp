@@ -148,6 +148,8 @@ namespace
                 EXPECT_TRUE(std::ranges::equal(got.Positions, expected.Positions));
                 EXPECT_TRUE(std::ranges::equal(got.Rotations, expected.Rotations));
                 EXPECT_TRUE(std::ranges::equal(got.Scales, expected.Scales));
+                ASSERT_EQ(got.Appearance != nullptr, expected.Appearance.has_value());
+                if (got.Appearance != nullptr) EXPECT_EQ((*got.Appearance)->Value, *expected.Appearance);
             }
         }
     }

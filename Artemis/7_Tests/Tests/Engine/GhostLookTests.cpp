@@ -4,6 +4,7 @@ import Engine.Render.DrawCapture.Type;
 import Engine.Render.DrawCapture.State;
 import Engine.Render.DrawCapture.System;
 import Blam.Layout.Object.Type;
+import Blam.Layout.Pose.Type;
 import std;
 
 // AN.1, the looks with a name: their file, their names, the store and the datum an object is built from.
@@ -22,11 +23,14 @@ namespace
     using Engine::Render::DrawCapture::System::IsLookDatum;
     using Engine::Render::DrawCapture::System::IsSameLook;
     using Engine::Render::DrawCapture::System::LookFileName;
+    using Engine::Render::DrawCapture::System::LookKeyOf;
+    using Engine::Render::DrawCapture::System::WriteAppearance;
     using Engine::Render::DrawCapture::Type::BlockOwner;
     using Engine::Render::DrawCapture::Type::DatumSource;
     using Engine::Render::DrawCapture::Type::EntryTemplate;
     using Engine::Render::DrawCapture::Type::GhostLook;
     using Engine::Render::DrawCapture::Type::GhostLookRequest;
+    using Engine::Render::DrawCapture::Type::GhostObject;
     using Engine::Render::DrawCapture::Type::InstanceGroupKey;
     using Engine::Render::DrawCapture::Type::ModeLayout;
     using Engine::Render::DrawCapture::Type::ModeStatus;
@@ -35,6 +39,8 @@ namespace
     using Engine::Render::DrawCapture::Type::SavedDatum;
     using Engine::Render::DrawCapture::Type::TheaterModel;
     using Blam::Layout::Object::Type::BoneMatrix::BoneMatrix;
+    using Blam::Layout::Pose::Type::PoseAppearance;
+    using Blam::Layout::Pose::Type::PoseBlockAppearance;
 
     using Engine::Render::DrawCapture::Type::k_MaxLookNameBytes;
     using Engine::Render::DrawCapture::Type::k_NoLook;
@@ -108,6 +114,40 @@ TEST(GhostLookTests, ACutFileAnotherVersionAndAnotherMagicDoNotRead)
     std::vector<std::uint8_t> changed{ bytes };
     changed[changed.size() / 2] ^= 1;
     EXPECT_FALSE(DecodeLook(changed).has_value());
+}
+
+TEST(GhostLookTests, AnAppearanceIsWrittenOverTheBlocksOfItsSizeAndNothingElse)
+{
+    const std::vector<std::uint8_t> before{ MakeDatum().Datum };
+    const PoseAppearance whole{ .Colors = std::vector<std::uint8_t>(48, 0x22), .Regions = std::vector<std::uint8_t>(12, 0x33) };
+    std::vector<std::uint8_t> datum{ before };
+    EXPECT_TRUE(WriteAppearance(whole, datum));
+    std::vector<std::uint8_t> expected{ before };
+    std::fill_n(expected.begin() + 0xA40, 48, std::uint8_t{ 0x22 });
+    std::fill_n(expected.begin() + k_RegionsAt, 12, std::uint8_t{ 0x33 });
+    EXPECT_EQ(datum, expected);
+
+    // Regions of another count are of another model: the engine would look them up past its own.
+    datum = before;
+    EXPECT_TRUE(WriteAppearance(PoseAppearance{ .Colors = whole.Colors, .Regions = std::vector<std::uint8_t>(18, 0x33) }, datum));
+    EXPECT_TRUE(std::equal(datum.begin() + k_RegionsAt, datum.begin() + k_RegionsAt + 24, before.begin() + k_RegionsAt));
+
+    // Without colors of its size the ones of the datum stay, and the caller is told.
+    datum = before;
+    EXPECT_FALSE(WriteAppearance(PoseAppearance{ .Colors = std::vector<std::uint8_t>(24, 0x22) }, datum));
+    EXPECT_EQ(datum, before);
+    std::vector<std::uint8_t> empty{};
+    EXPECT_FALSE(WriteAppearance(whole, empty));
+}
+
+TEST(GhostLookTests, AnAppearanceTellsTwoObjectsApartAsALookDoes)
+{
+    const auto appearanceOf{ [](std::uint32_t key) { return std::make_shared<const PoseBlockAppearance>(PoseBlockAppearance{ .Key = key }); } };
+    EXPECT_EQ(LookKeyOf(GhostObject{}), k_NoLook);
+    EXPECT_EQ(LookKeyOf(GhostObject{ .Look = 5 }), 5u);
+    EXPECT_NE(LookKeyOf(GhostObject{ .Appearance = appearanceOf(5) }), 5u);
+    EXPECT_EQ(LookKeyOf(GhostObject{ .Appearance = appearanceOf(5) }), LookKeyOf(GhostObject{ .Appearance = appearanceOf(5) }));
+    EXPECT_NE(LookKeyOf(GhostObject{ .Appearance = appearanceOf(5) }), LookKeyOf(GhostObject{ .Appearance = appearanceOf(6) }));
 }
 
 TEST(GhostLookTests, OnlyAWholeBipedIsADatumOfALook)

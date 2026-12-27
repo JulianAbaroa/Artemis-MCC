@@ -674,6 +674,10 @@ namespace DevTools::Viewer::Theater::System
                     made.IsBiped = object.Role == PoseRole::Biped;
                     made.Part = GhostPartOf(object);
                     made.IsLoose = instant.Scope == RunScope::FilmWorld;
+
+                    // note: The ghosts of a training stay with the looks of the match, equal among them, so hundreds of them are still drawn as one.
+                    const bool hasAppearance{ instant.Scope != RunScope::Agent && object.Appearance != nullptr };
+                    made.Appearance = hasAppearance ? *object.Appearance : nullptr;
                 }
 
                 ghost.Team = ChooseGhostTeam(objects);
@@ -699,6 +703,7 @@ namespace DevTools::Viewer::Theater::System
                     made.IsBiped = source.IsBiped;
                     made.Part = source.Part;
                     made.IsLoose = source.IsLoose;
+                    made.Appearance = source.Appearance;
                     for (BoneMatrix& node : made.Nodes)
                     {
                         node.Translation[0] += offset.X;

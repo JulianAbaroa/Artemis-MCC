@@ -232,7 +232,7 @@ namespace
     {
         const std::array<float, 3>& root{ object.Nodes.front().Translation };
         return PreparedSlotKey{ .DefinitionTag = object.DefinitionTag, .Team = object.Team, .Root = Vec3{ .X = root[0], .Y = root[1], .Z = root[2] },
-            .Look = object.Look };
+            .Look = Engine::Render::DrawCapture::System::LookKeyOf(object) };
     }
 
     // Reads a value of the game module by its address.
@@ -1693,13 +1693,15 @@ namespace Engine::Render::DrawCapture::System
             write(UnitOffset::k_Unknown984, none);
         }
 
-        // The team color: each change color of the copy that has the color of a measured team gets the color of the team of the ghost.
+        const bool isColored{ ghost.Appearance && WriteAppearance(ghost.Appearance->Value, copy) };
+
+        // The team color: each change color of the copy that has the color of a measured team gets the color of the team of the ghost. The ones of a film are its own.
         const auto teamColor{ std::ranges::find(k_TeamColors, ghost.Team, &TeamColor::Team) };
         std::int16_t colorSize{ 0 };
         std::int16_t colorOffset{ 0 };
         std::memcpy(&colorSize, datum + ObjeOffset::k_Block188Size, sizeof(colorSize));
         std::memcpy(&colorOffset, datum + ObjeOffset::k_Block188Offset, sizeof(colorOffset));
-        if (teamColor != k_TeamColors.end() && colorSize > 0 && colorOffset > 0 && static_cast<std::size_t>(colorOffset) + colorSize <= copy.size())
+        if (!isColored && teamColor != k_TeamColors.end() && colorSize > 0 && colorOffset > 0 && static_cast<std::size_t>(colorOffset) + colorSize <= copy.size())
         {
             for (std::size_t offset{ 0 }; offset + k_ChangeColorBytes <= static_cast<std::size_t>(colorSize); offset += k_ChangeColorBytes)
             {
@@ -1823,7 +1825,7 @@ namespace Engine::Render::DrawCapture::System
         {
             m_FakeTags[slot] = objects[slot]->DefinitionTag;
             m_FakeTeams[slot] = objects[slot]->Team;
-            m_FakeLooks[slot] = objects[slot]->Look;
+            m_FakeLooks[slot] = LookKeyOf(*objects[slot]);
         }
         m_FakeEntries.assign(objects.size() * k_RenderEntryStride, 0);
 
@@ -2190,7 +2192,7 @@ namespace Engine::Render::DrawCapture::System
 
         for (std::size_t slot{ 0 }; slot < (std::min)(objects.size(), m_SlotKinds.size()); ++slot)
         {
-            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team, .Look = objects[slot]->Look };
+            const BlockOwner now{ .DefinitionTag = objects[slot]->DefinitionTag, .Team = objects[slot]->Team, .Look = LookKeyOf(*objects[slot]) };
             const BlockOwner before{ std::exchange(m_SlotKinds[slot], now) };
             if (!isLogging || !EntryInjectionService::IsOtherOwner(before, now) || m_FakePoolMap[k_FakeObjectIndex + slot] == k_NoHandle) continue;
 

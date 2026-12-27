@@ -746,8 +746,14 @@ namespace Blam::Runtime::Theater::System
 
     auto BlockBytes(const Blam::Layout::Pose::Type::PoseBlock& block) -> std::uint64_t
     {
-        return AllocationBytes(block.Frames) + AllocationBytes(block.Objects) + AllocationBytes(block.Positions) +
-            AllocationBytes(block.Rotations) + AllocationBytes(block.Scales);
+        std::uint64_t bytes{ AllocationBytes(block.Frames) + AllocationBytes(block.Objects) + AllocationBytes(block.Positions) +
+            AllocationBytes(block.Rotations) + AllocationBytes(block.Scales) + AllocationBytes(block.Appearances) };
+        for (const auto& appearance : block.Appearances)
+        {
+            bytes += sizeof(*appearance) + k_HeapBytesPerAllocation + AllocationBytes(appearance->Value.Colors) + AllocationBytes(appearance->Value.Regions);
+        }
+
+        return bytes;
     }
 
     auto EstimateWindowBytes(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files) -> std::uint64_t
