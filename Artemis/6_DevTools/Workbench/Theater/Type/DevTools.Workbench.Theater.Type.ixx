@@ -291,7 +291,7 @@ export namespace DevTools::Workbench::Theater::Type
     {
         // The engine starts there were at the launch.
         std::uint64_t EngineStarts{ 0 };
-        // The last time the launch was seen waiting for MCC to take it.
+        // The last time the Play waited for it.
         std::chrono::steady_clock::time_point LastPending{};
     };
 

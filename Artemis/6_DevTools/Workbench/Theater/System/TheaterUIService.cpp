@@ -253,12 +253,14 @@ namespace DevTools::Workbench::Theater::System
         if (!m_TheaterUIStore.GetPlay().IsRequested) this->StartWithEngine(engineStarts, isMatchRunning);
 
         TheaterPlay play{ m_TheaterUIStore.GetPlay() };
-        m_LocalSpawnStore.SetTheaterOn(ShouldKeepLocalOut(TheaterLocalFacts{
+        const bool isLocalOut{ ShouldKeepLocalOut(TheaterLocalFacts{
             .IsOptionOn = m_TheaterUIStore.IsPlayerKeptOut(),
             .IsLaunchAwaited = m_LaunchWait.has_value(),
             .LaunchedStart = m_LaunchedStart,
             .RunningStart = isMatchRunning ? engineStarts : 0,
-        }));
+        }) };
+        m_LocalSpawnStore.SetTheaterOn(isLocalOut);
+        this->UpdateViewer(isLocalOut && isMatchRunning, isMatchRunning);
         if (!play.IsRequested) return;
 
         // note: Match N (the Nth start) is destroyed once the destroys reach N.
@@ -1027,23 +1029,37 @@ namespace DevTools::Workbench::Theater::System
         if (!m_LaunchWait) return;
 
         const auto now{ steady_clock::now() };
-        if (m_MatchConfigStore.IsLaunchRequested()) m_LaunchWait->LastPending = now;
+        // note: While the Play waits for its match it decides how long, and launches again. The wait ends by itself only without it.
+        const TheaterPlay& play{ m_TheaterUIStore.GetPlay() };
+        if (play.IsRequested && play.IsBotLaunched && play.MatchStart == 0 && play.Decision.Step != TheaterStep::Failed) m_LaunchWait->LastPending = now;
 
         const TheaterLaunchState state{ StepLaunchWait(*m_LaunchWait, engineStarts, now) };
         if (state == TheaterLaunchState::Waiting) return;
 
         m_LaunchWait.reset();
-        if (state == TheaterLaunchState::Expired) return;
+        if (state == TheaterLaunchState::Started) m_LaunchedStart = engineStarts;
+    }
 
-        m_LaunchedStart = engineStarts;
-        if (m_TheaterUIStore.IsPlayerKeptOut()) m_CameraStore.SetActive(true);
+    auto TheaterUIService::UpdateViewer(bool isLocalOut, bool isMatchRunning) -> void
+    {
+        const bool wasLocalOut{ std::exchange(m_IsLocalOut, isLocalOut) };
+        if (isLocalOut && !wasLocalOut && !m_CameraStore.IsActive())
+        {
+            m_CameraStore.SetActive(true);
+            m_IsViewerActivated = true;
+        }
+
+        // note: Not when the option is turned off: he has no camera until he spawns.
+        if (isMatchRunning || !m_IsViewerActivated) return;
+
+        m_CameraStore.SetActive(false);
+        m_IsViewerActivated = false;
     }
 
     auto TheaterUIService::WithdrawLaunch(const TheaterPlay& play) -> void
     {
         // note: A launch MCC took already goes on, and its match is still the one of the theater.
-        if (play.LaunchRequest && m_MatchConfigStore.IsLaunchRequested()) m_LaunchWait.reset();
-        if (play.LaunchRequest) m_MatchConfigService.CancelLaunch(*play.LaunchRequest);
+        if (play.LaunchRequest && m_MatchConfigService.CancelLaunch(*play.LaunchRequest)) m_LaunchWait.reset();
     }
 
     auto TheaterUIService::ChangeMap(const std::string& map) -> void

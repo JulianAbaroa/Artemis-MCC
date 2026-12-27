@@ -264,14 +264,14 @@ TEST_F(MatchConfigTests, ClearAndCancel)
 TEST_F(MatchConfigTests, ALaunchIsWithdrawnOnlyByTheOneThatAskedForIt)
 {
     const auto own{ m_Service.RequestLaunch() };
-    m_Service.CancelLaunch(own);
+    EXPECT_TRUE(m_Service.CancelLaunch(own));
     EXPECT_FALSE(m_Store.IsLaunchRequested());
 
     // Another one asked after: its launch stays.
     const auto first{ m_Service.RequestLaunch() };
     const auto second{ m_Service.RequestLaunch() };
     EXPECT_NE(first, second);
-    m_Service.CancelLaunch(first);
+    EXPECT_FALSE(m_Service.CancelLaunch(first));
     EXPECT_TRUE(m_Store.IsLaunchRequested());
 
     // MCC took it: there is nothing left to withdraw.

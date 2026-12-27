@@ -119,6 +119,9 @@ export namespace DevTools::Workbench::Theater::System
         // The engine start of the last match a Play launched, so another Play in that same match still has its bot (BOT7 4). 0 for none.
         std::uint64_t m_LaunchedStart{ 0 };
         std::optional<TheaterLaunchWait> m_LaunchWait{};
+        // Whether the theater kept the local player out of the match that ran in the last frame, and whether it made the Viewer active for it.
+        bool m_IsLocalOut{ false };
+        bool m_IsViewerActivated{ false };
 
         // The launch with Elites under way (BOT7 2), and the configurations that had one and the ones that lacked the model of a biped since the game was opened.
         TheaterEliteNote m_EliteNote{};
@@ -181,9 +184,12 @@ export namespace DevTools::Workbench::Theater::System
         // param handledStart: The engine start Start when game engine starts leaves alone from now on: the match of the Play, or the one that runs.
         auto Stop(std::uint64_t handledStart) -> void;
 
-        // Follows the match of the last launch until it starts, with the Play or after Stop, and then notes it (m_LaunchedStart). With the local player kept out of it the
-        // Viewer is made active, as he has no camera and the frame would be black.
+        // Follows the match of the last launch until it starts, with the Play or after Stop, and then notes it (m_LaunchedStart).
         auto UpdateLaunchWait(std::uint64_t engineStarts) -> void;
+
+        // Makes the Viewer active once the local player is kept out of the match that runs, as he has no camera and the frame would be black. One it made active is not
+        // so any more once the match ends.
+        auto UpdateViewer(bool isLocalOut, bool isMatchRunning) -> void;
 
         // Withdraws the launch of a Play if MCC did not take it yet. The launches of the bench and of the Simulation tab are left alone.
         auto WithdrawLaunch(const TheaterPlay& play) -> void;

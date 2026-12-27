@@ -110,7 +110,8 @@ export namespace Engine::Match::System
         auto CancelLaunch() -> void;
 
         // Withdraws the launch request only if it is the one RequestLaunch gave that time, so nobody withdraws the launch of another (the bench, the user).
-        auto CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> void;
+        // return: Whether it was still there. If not, MCC took it already or a later one is in its place.
+        auto CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> bool;
 
         // Disarms the record of the next engine start.
         auto CancelRecord() -> void;

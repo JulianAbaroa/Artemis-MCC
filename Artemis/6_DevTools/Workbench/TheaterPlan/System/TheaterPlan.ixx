@@ -44,7 +44,7 @@ export namespace DevTools::Workbench::TheaterPlan::System
     auto DecideBotHide(const Theater::Type::TheaterBotFacts& facts) -> std::optional<Engine::Base::Puppet::Type::ObjectHide>;
 
     // return: What became of the match of a launch.
-    // param now: The time now, not before the last time the launch was pending.
+    // param now: The time now, not before the last time the Play waited for it.
     auto StepLaunchWait(const Theater::Type::TheaterLaunchWait& wait, std::uint64_t engineStarts, std::chrono::steady_clock::time_point now) -> Theater::Type::TheaterLaunchState;
 
     // return: Whether the local player is kept out: from the launch of a Play until its match ends, also after Stop, for a player that came back in the middle of it

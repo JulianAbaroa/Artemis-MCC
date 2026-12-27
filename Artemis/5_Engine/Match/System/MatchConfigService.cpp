@@ -450,11 +450,12 @@ namespace Engine::Match::System
         m_Log.Message("[MatchConfigService] INFO: Launch of the lobby withdrawn.");
     }
 
-    auto MatchConfigService::CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> void
+    auto MatchConfigService::CancelLaunch(std::chrono::steady_clock::time_point requestTime) -> bool
     {
-        if (!m_MatchConfigStore.TakeLaunchRequest(requestTime)) return;
+        if (!m_MatchConfigStore.TakeLaunchRequest(requestTime)) return false;
 
         m_Log.Message("[MatchConfigService] INFO: Launch of the lobby withdrawn by the one that asked for it.");
+        return true;
     }
 
     auto MatchConfigService::CancelRecord() -> void
