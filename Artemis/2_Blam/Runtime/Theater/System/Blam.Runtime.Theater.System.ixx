@@ -52,9 +52,11 @@ export namespace Blam::Runtime::Theater::System
     // block past the middle of this one, the previous one before it when going backward.
     // param leadSeconds: How far ahead of the end of its block a run reads the next (the start and the previous going backward), also before the
     // middle, so a fast clock does not reach it first.
+    // param mostAhead: The most blocks read ahead going forward: past the next one, those that begin within leadSeconds, in order. For a clock that crosses
+    // several blocks in a frame.
     // return: Empty lists for a run without blocks. Before the first block it is the first, after the last one the last.
     auto NeededBlocks(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, double seconds,
-        Type::Run::PlayDirection direction, double leadSeconds = 0.0) -> Type::Run::RunBlocksNeeded;
+        Type::Run::PlayDirection direction, double leadSeconds = 0.0, std::size_t mostAhead = 1) -> Type::Run::RunBlocksNeeded;
 
     // return: The bytes in memory of the lists a recording has of its own (its samples and the objects of its parts), with the heap overhead of each
     // allocation. The blocks it shares are not counted (BlockBytes).

@@ -45,6 +45,10 @@ export namespace DevTools::Viewer::Theater::Type
     // How long before the clock reaches the end of its block, in seconds of real time, a run reads the next one (at x1 the middle of the block is earlier).
     inline constexpr double k_ReadAheadSeconds{ 3.0 };
 
+    // The most blocks each run of a film reads ahead inside that time (a block is about 0.65 s of film). With one, the reads came one after the other and a film
+    // went at x95 to x140 whatever was asked. About 0.13 s of real time at k_MaxFilmSpeed.
+    inline constexpr std::size_t k_FilmBlocksAhead{ 48 };
+
     // After a jump of the clock (the first poses, a seek, the loop, real time on or off) it starts when the blocks of this much real time from there are in memory
     // too, so it waits once and does not stop again right away. Those blocks are waited for at most k_StartMarginWait once the ones of the place are there.
     inline constexpr double k_StartMarginSeconds{ 0.25 };
@@ -103,8 +107,8 @@ export namespace DevTools::Viewer::Theater::Type
     // The slowest and the fastest speed of the player.
     inline constexpr float k_MinSpeed{ 0.1f };
     inline constexpr float k_MaxSpeed{ 8.0f };
-    // The fastest one of a film, whose match goes by in about a minute of video.
-    inline constexpr float k_MaxFilmSpeed{ 80.0f };
+    // The fastest one of a film: a match of two hours goes by in about a minute of video, with its plays slow.
+    inline constexpr float k_MaxFilmSpeed{ 240.0f };
 
     // The images per second of the video a film is recorded for frame by frame (TheaterControls::VideoRate).
     inline constexpr std::uint32_t k_VideoRate{ 60 };

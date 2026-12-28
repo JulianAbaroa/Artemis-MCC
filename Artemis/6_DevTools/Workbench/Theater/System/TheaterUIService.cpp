@@ -141,12 +141,12 @@ namespace
 
     // The speeds a film is measured at (BOT6): the ones a video needs, with the real time and then frame by frame.
     constexpr std::array<TheaterSpeedStep, 6> k_FilmSpeedSteps{ {
-        { .Speed = 20.0f },
-        { .Speed = 30.0f },
         { .Speed = 50.0f },
-        { .Speed = 20.0f, .VideoRate = k_VideoRate },
-        { .Speed = 30.0f, .VideoRate = k_VideoRate },
+        { .Speed = 100.0f },
+        { .Speed = 200.0f },
         { .Speed = 50.0f, .VideoRate = k_VideoRate },
+        { .Speed = 100.0f, .VideoRate = k_VideoRate },
+        { .Speed = 200.0f, .VideoRate = k_VideoRate },
     } };
 
     // The time to close the panel and start the recording before a video goes.
@@ -889,7 +889,7 @@ namespace DevTools::Workbench::Theater::System
                         .HoldSeconds = measure.HoldSeconds,
                     });
                 }
-                playing.Tooltip("Plays the start of the film at x20, x30 and x50, first with the real time and then frame by frame, with the camera where it is, and writes "
+                playing.Tooltip("Plays the start of the film at x50, x100 and x200, first with the real time and then frame by frame, with the camera where it is, and writes "
                     "to the log what each one gave: read it with python Tools/read_timings.py and the log file. The speed goes back to the one of now.");
             }
             {

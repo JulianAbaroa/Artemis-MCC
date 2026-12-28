@@ -35,6 +35,7 @@ namespace
 
     using Blam::Runtime::Theater::Type::Run::k_DecodedBytesPerRawByte;
     using Common::Engine::Type::k_TicksPerSecond;
+    using DevTools::Viewer::Theater::Type::k_FilmBlocksAhead;
     using DevTools::Viewer::Theater::Type::k_PoseBudgetFraction;
 
     // The most windows a Plan fills from blocks already decoded: the rest are asked of the store, so a Plan stays short.
@@ -49,6 +50,19 @@ namespace
         const double tick{ static_cast<double>(run.Entry.TickStart) + ((std::max)(seconds, 0.0) * static_cast<double>(k_TicksPerSecond)) };
         const double ticks{ direction == PlayDirection::Forward ? static_cast<double>(info.LastTick) - tick : tick - static_cast<double>(info.FirstTick) };
         return (std::max)(ticks, 0.0) / static_cast<double>(k_TicksPerSecond);
+    }
+
+    // return: The seconds of its clock until a run that plays forward reaches the first tick of a block.
+    auto SecondsToReach(const RunLocation& run, const TheaterLibrary& library, const RunBlock& block, double seconds) -> double
+    {
+        const double tick{ static_cast<double>(run.Entry.TickStart) + ((std::max)(seconds, 0.0) * static_cast<double>(k_TicksPerSecond)) };
+        return (std::max)(static_cast<double>(library.Files[block.File].Blocks[block.Block].FirstTick) - tick, 0.0) / static_cast<double>(k_TicksPerSecond);
+    }
+
+    // return: The most blocks a run reads ahead. Only a film goes so fast that a frame crosses several, and it has few runs.
+    auto MostAheadOf(const TheaterLibrary& library) -> std::size_t
+    {
+        return library.Summary.Film ? k_FilmBlocksAhead : 1;
     }
 
     // return: About what a block takes decoded, from the index of its file.
@@ -210,6 +224,7 @@ namespace DevTools::Viewer::Theater::System
         std::uint64_t droppedBytes{ 0 };
         // The start of the loop is kept only while it fits with all the rest: it goes when the runs that play need the room.
         if (!next.empty() && !this->IsLoopFitting(seconds, direction, leadSeconds, next)) next = {};
+        const std::size_t mostAhead{ MostAheadOf(*m_Library) };
         std::size_t shares{ 0 };
         for (std::size_t run{ 0 }; run < m_Windows.size() && run < seconds.size(); ++run)
         {
@@ -228,7 +243,7 @@ namespace DevTools::Viewer::Theater::System
             // param jumpIn: In how long the clock is at that place. None: it is there.
             const auto need{ [&](double at, PlayDirection way, std::optional<double> jumpIn)
                 {
-                    const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, at, way, leadSeconds) };
+                    const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(window.Location, m_Library->Files, at, way, leadSeconds, mostAhead) };
                     // A run that has not started plays without its blocks yet.
                     const double wait{ jumpIn.value_or(0.0) + (std::max)(-at, 0.0) };
                     const bool isNow{ !jumpIn && at >= 0.0 };
@@ -236,7 +251,12 @@ namespace DevTools::Viewer::Theater::System
                     if (needed.Prefetch.empty()) return;
 
                     const double leave{ SecondsToLeave(window.Location, *m_Library, needed.Required.front(), at, way) };
-                    for (const RunBlock& block : needed.Prefetch) add(block, wait + leave);
+                    for (const RunBlock& block : needed.Prefetch)
+                    {
+                        // The next one is due when this one is left, the ones after it when they begin.
+                        const bool isAfter{ way == PlayDirection::Forward && block != needed.Prefetch.front() };
+                        add(block, wait + (isAfter ? (std::max)(leave, SecondsToReach(window.Location, *m_Library, block, at)) : leave));
+                    }
                 } };
             if (seconds[run]) need(*seconds[run], direction, std::nullopt);
             if (run < next.size() && next[run]) need(*next[run], PlayDirection::Forward, nextIn);
@@ -314,7 +334,8 @@ namespace DevTools::Viewer::Theater::System
         std::uint64_t bytes{ 0 };
         const auto count{ [&](std::size_t run, double at, PlayDirection way)
             {
-                const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(m_Windows[run].Location, m_Library->Files, at, way, leadSeconds) };
+                const RunBlocksNeeded needed{ Blam::Runtime::Theater::System::NeededBlocks(m_Windows[run].Location, m_Library->Files, at, way, leadSeconds,
+                    MostAheadOf(*m_Library)) };
                 for (const auto* blocks : { &needed.Required, &needed.Prefetch })
                 {
                     for (const RunBlock& block : *blocks)

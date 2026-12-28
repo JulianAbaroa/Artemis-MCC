@@ -832,6 +832,21 @@ TEST(TheaterWindowTests, TheBlocksNeededAreTheOneWithTheTickAndTheNextOnlyPastIt
     EXPECT_EQ(needed(-5.0, PlayDirection::Backward).Required, (std::vector<RunBlock>{ { 0, 0 } }));
 
     EXPECT_TRUE(Theater::NeededBlocks(RunLocation{}, states, 1.0, PlayDirection::Forward).Required.empty());
+
+    // A fast clock reads several ahead, in order: the ones that begin within the lead, and as many as it may.
+    const auto ahead = [&](double tick, double leadTicks, std::size_t most) -> std::vector<RunBlock>
+    {
+        return Theater::NeededBlocks(run, states, (tick - 10.0) * k_Seconds, PlayDirection::Forward, leadTicks * k_Seconds, most).Prefetch;
+    };
+    const std::vector<RunBlock> both{ { 0, 1 }, { 0, 2 } };
+    const std::vector<RunBlock> next{ { 0, 1 } };
+    EXPECT_EQ(ahead(20.0, 1000.0, 1), next);
+    EXPECT_EQ(ahead(20.0, 1000.0, 8), both);
+    EXPECT_EQ(ahead(20.0, 100.0, 8), next);
+    // Between two blocks both are required, and what follows is read ahead only by a clock that may read several.
+    EXPECT_EQ(ahead(98.0, 1000.0, 1), none);
+    EXPECT_EQ(ahead(98.0, 1000.0, 8), (std::vector<RunBlock>{ { 0, 2 } }));
+    EXPECT_EQ(ahead(380.0, 1000.0, 8), none);
 }
 
 TEST(TheaterWindowTests, AWindowPlaysAsTheWholeRunWhereItHoldsTheBlocksAndIsPendingWhereItDoesNot)

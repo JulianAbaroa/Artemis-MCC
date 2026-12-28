@@ -87,6 +87,7 @@ namespace
     using Blam::Layout::MatchFile::Type::k_MatchSampleEveryTicks;
     using DevTools::Viewer::Theater::Type::k_FrameWait;
     using DevTools::Viewer::Theater::Type::k_VideoClosingSeconds;
+    using DevTools::Viewer::Theater::Type::k_MaxFilmSpeed;
     using DevTools::Viewer::Theater::Type::k_VideoRate;
     using Tests::Support::Theater::k_SceneMatch;
     using Tests::Support::Theater::k_ScenePeriod;
@@ -737,7 +738,7 @@ TEST(TheaterFilmTests, TheSpeedsOfAFilmAreMeasuredAndTheSwitchesGoBack)
 }
 
 // The speeds of a video over a film of this PC, read only, with a game of 60 images per second that draws nothing: what the poses alone can give. ARTEMIS_FILM is the
-// name of its .gmatch, or the newest one.
+// name of its .gmatch, or the biggest one: the fastest speeds need a long film.
 TEST(DISABLED_TheaterFilmMeasure, TheSpeedsOfAVideo)
 {
     const auto read = [](const char* name) -> std::string
@@ -752,18 +753,19 @@ TEST(DISABLED_TheaterFilmMeasure, TheSpeedsOfAVideo)
     const std::string name{ read("ARTEMIS_FILM") };
 
     FilmStage stage{ artemis };
-    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = (name.empty() ? films.front() : artemis / "Matches" / name).string() });
+    const auto biggest{ std::ranges::max_element(films, {}, [](const std::filesystem::path& film) { return std::filesystem::file_size(film); }) };
+    stage.m_Store.RequestLoad(TheaterLoadRequest{ .IndexPath = (name.empty() ? *biggest : artemis / "Matches" / name).string() });
     ASSERT_TRUE(stage.Until([&]() { return stage.Seconds() > 0.0; }, std::chrono::seconds{ 60 }));
 
     TheaterMeasurement measurement{ .SettleSeconds = 2.0, .HoldSeconds = 5.0 };
     for (const std::uint32_t rate : { 0u, k_VideoRate })
     {
-        for (const float speed : { 20.0f, 30.0f, 50.0f }) measurement.Speeds.push_back(TheaterSpeedStep{ .Speed = speed, .VideoRate = rate });
+        for (const float speed : { 50.0f, 80.0f, 160.0f, k_MaxFilmSpeed }) measurement.Speeds.push_back(TheaterSpeedStep{ .Speed = speed, .VideoRate = rate });
     }
     stage.m_Store.RequestMeasurement(measurement);
 
     auto next{ std::chrono::steady_clock::now() };
-    const auto end{ next + std::chrono::seconds{ 60 } };
+    const auto end{ next + std::chrono::seconds{ 90 } };
     bool isStarted{ false };
     while (std::chrono::steady_clock::now() < end)
     {

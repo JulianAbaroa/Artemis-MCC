@@ -730,7 +730,7 @@ namespace Blam::Runtime::Theater::System
     }
 
     auto NeededBlocks(const Type::Run::RunLocation& run, std::span<const Blam::Layout::Pose::Type::PoseReaderState> files, double seconds,
-        Type::Run::PlayDirection direction, double leadSeconds) -> Type::Run::RunBlocksNeeded
+        Type::Run::PlayDirection direction, double leadSeconds, std::size_t mostAhead) -> Type::Run::RunBlocksNeeded
     {
         RunBlocksNeeded needed{};
         std::vector<std::pair<const RunBlock*, const PoseBlockInfo*>> known{};
@@ -751,19 +751,27 @@ namespace Blam::Runtime::Theater::System
 
         const PoseBlockInfo& info{ *known[current].second };
         needed.Required.push_back(*known[current].first);
-        if (tick >= static_cast<double>(info.LastTick))
+        std::size_t next{ current + 1 };
+        const bool isBetween{ tick >= static_cast<double>(info.LastTick) };
+        if (isBetween)
         {
-            if (current + 1 < known.size()) needed.Required.push_back(*known[current + 1].first);
-            return needed;
+            if (next < known.size()) needed.Required.push_back(*known[next++].first);
+            if (direction != PlayDirection::Forward || mostAhead <= 1) return needed;
         }
 
         const double middle{ (static_cast<double>(info.FirstTick) + static_cast<double>(info.LastTick)) / 2.0 };
         const double lead{ std::isfinite(leadSeconds) ? (std::max)(leadSeconds, 0.0) * static_cast<double>(k_TicksPerSecond) : 0.0 };
         const bool isNearEnd{ tick >= middle || tick + lead >= static_cast<double>(info.LastTick) };
         const bool isNearStart{ tick < middle || tick - lead <= static_cast<double>(info.FirstTick) };
-        if (direction == PlayDirection::Forward && isNearEnd && current + 1 < known.size())
+        if (direction == PlayDirection::Forward && isNearEnd)
         {
-            needed.Prefetch.push_back(*known[current + 1].first);
+            for (; next < known.size() && needed.Prefetch.size() < mostAhead; ++next)
+            {
+                const bool isNext{ next == current + 1 };
+                if (!isNext && static_cast<double>(known[next].second->FirstTick) > tick + lead) break;
+
+                needed.Prefetch.push_back(*known[next].first);
+            }
         }
         if (direction == PlayDirection::Backward && isNearStart && current > 0)
         {
