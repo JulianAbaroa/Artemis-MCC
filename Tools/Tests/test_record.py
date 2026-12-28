@@ -137,6 +137,18 @@ def test_env_check_command_manual_runs_until_stopped(tmp_path):
     assert record.EnvCheckCommand("py", manual, plan, "s.json", str(tmp_path))[command.index("--episodes") + 1] == "0"
 
 
+def test_a_take_with_cover_rays_passes_it_to_env_check_and_the_others_do_not():
+    raw = Raw()
+    raw["takes"][0]["cover_rays"] = "open"
+    plan = record.ParsePlan(raw)
+    covered = record.EnvCheckCommand("py", plan.takes[0], plan, "s.json", events_path="e.jsonl")
+    assert covered[covered.index("--cover-rays") + 1] == "open" and covered[-2:] == ["--events-jsonl", "e.jsonl"]
+    assert "--cover-rays" not in record.EnvCheckCommand("py", plan.takes[1], plan, "s.json")
+    raw["takes"][0]["cover_rays"] = "closed"
+    with pytest.raises(ValueError, match="cover_rays"):
+        record.ParsePlan(raw)
+
+
 def test_timecode_rounds_frames_at_60_fps():
     assert record.Timecode(0) == "00:00:00:00" and record.Timecode(61) == "00:00:01:01"
     assert record.Timecode(60 * 3600 + 60 * 61 + 5) == "01:01:01:05"

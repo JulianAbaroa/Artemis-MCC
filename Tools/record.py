@@ -15,7 +15,8 @@ never printed and never lives in the repo.
 Plan (JSON, paths relative to the repo):
   { "name": "E01", "config": "Map M.1", "snapshots": "Agent/runs/hitoa_noche/snapshots", "output": "Ignore/Content/Episodios/E01/Grabaciones",
     "max_seconds": 150, "tail_seconds": 3, "takes": [ { "id", "red", "blue", "scale", "rounds", "sequence", "note", optional "config",
-    "max_seconds", "tail_seconds", "enabled", "manual", "announcer" } ] }
+    "max_seconds", "tail_seconds", "enabled", "manual", "announcer", "cover_rays" } ] }
+  "cover_rays": "open" or "shuffled" hides the rays from both policies in that take (env_check --cover-rays; only for policies that have rays).
   red is --policy (the lowest Team, Red) and blue is --policy2: "u02300" is <snapshots>/policy_u02300.pt, seek / random are themselves,
   anything else is a path. "enabled": false skips the take unless --only names it. "max_seconds" is the cap of one round for env_check
   (the take's, else the plan's); the match of the bench gets rounds * that / max(scale, 1) + 60 s (wall seconds counted from Running: a safety
@@ -67,9 +68,10 @@ DEFAULT_ROUND_SECONDS = 90.0
 EDL_START = "01:00:00:00"
 KEY_ATTEMPT = "F9"
 KEY_END = "F10"
-TAKE_KEYS = {"id", "red", "blue", "scale", "rounds", "sequence", "note", "config", "max_seconds", "tail_seconds", "enabled", "manual", "announcer"}
+TAKE_KEYS = {"id", "red", "blue", "scale", "rounds", "sequence", "note", "config", "max_seconds", "tail_seconds", "enabled", "manual", "announcer", "cover_rays"}
 PLAN_KEYS = {"name", "config", "snapshots", "output", "max_seconds", "tail_seconds", "takes"}
 DEFAULT_TAIL_SECONDS = 3.0
+COVER_MODES = ("none", "open", "shuffled")  # The ones of env_check --cover-rays
 EVENT_COLORS = {"capture": "ResolveColorGreen", "grab": "ResolveColorYellow", "round_end": "ResolveColorRed"}
 SNAPSHOT = re.compile(r"^u\d+$")
 
@@ -98,6 +100,7 @@ class Take:
     match_seconds: float = 0.0
     tail_seconds: float = DEFAULT_TAIL_SECONDS
     announcer: int | None = None
+    cover_rays: str = "none"
 
 
 @dataclass
@@ -165,6 +168,9 @@ def ParsePlan(raw):
         announcer = Number(item["announcer"], f"{where}: announcer", 0, is_int=True) if "announcer" in item else None
         if announcer is not None and announcer > 100:
             raise ValueError(f"{where}: announcer must be from 0 to 100 (percent), not {announcer!r}")
+        cover_rays = item.get("cover_rays", "none")
+        if cover_rays not in COVER_MODES:
+            raise ValueError(f"{where}: cover_rays must be one of {', '.join(COVER_MODES)}, not {cover_rays!r}")
         given = float(Number(item["max_seconds"], f"{where}: max_seconds", 1)) if "max_seconds" in item else 0.0
         is_manual = bool(item.get("manual", False))
         tail = float(Number(item["tail_seconds"], f"{where}: tail_seconds", 0)) if "tail_seconds" in item else plan_tail
@@ -174,7 +180,7 @@ def ParsePlan(raw):
         match_seconds = (given or MANUAL_CAP_SECONDS) if is_manual else rounds * round_seconds / max(scale, 1.0) + LOAD_MARGIN_SECONDS
         plan.takes.append(Take(item["id"], item["red"].strip(), item["blue"].strip(), scale, rounds, item["sequence"].strip(),
                                str(item.get("note", "")), config.strip(), round_seconds, item.get("enabled", True), is_manual,
-                               match_seconds, tail, announcer))
+                               match_seconds, tail, announcer, cover_rays))
     return plan
 
 
@@ -798,6 +804,8 @@ def EnvCheckCommand(python, take, plan, summary_path, root=ROOT, events_path=Non
     command = [python, os.path.join(root, "Agent", "scripts", "env_check.py"), "--policy", ResolvePolicy(take.red, plan, root),
                "--policy2", ResolvePolicy(take.blue, plan, root), "--episodes", "0" if take.is_manual else str(take.rounds),
                "--scale", f"{take.scale:g}", "--max-seconds", f"{take.max_seconds:g}", "--summary-json", summary_path]
+    if take.cover_rays != "none":
+        command += ["--cover-rays", take.cover_rays]
     return command + ["--events-jsonl", events_path] if events_path else command
 
 
