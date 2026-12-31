@@ -62,6 +62,7 @@
     <Compile Include="Tools\check_rules.py" />
     <Compile Include="Tools\components.py" />
     <Compile Include="Tools\deps.py" />
+    <Compile Include="Tools\forge_sheets.py" />
     <Compile Include="Tools\outline.py" />
     <Compile Include="Tools\refs.py" />
     <Compile Include="Tools\TagTranspiler\Common.py" />
@@ -145,6 +146,7 @@
     <Compile Include="Tools\Tests\test_presets.py" />
     <Compile Include="Tools\Tests\test_game_lobby.py" />
     <Compile Include="Tools\Tests\test_find_pid.py" />
+    <Compile Include="Tools\Tests\test_forge_sheets.py" />
     <Compile Include="Tools\Tests\test_game_skip.py" />
     <Compile Include="Tools\Tests\test_game_watcher.py" />
     <Compile Include="Tools\Tests\test_gmatch.py" />
