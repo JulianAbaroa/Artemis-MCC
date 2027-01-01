@@ -9,7 +9,7 @@ import std;
 
 export namespace Blam::Map::Builder::System
 {
-    // Reads every tag of the loaded map that has a descriptor and stores it in the tag catalog.
+    // Reads the tags of the loaded map that have a descriptor and stores them in the tag catalog.
     class MapBuilderService
     {
     private:
@@ -33,13 +33,20 @@ export namespace Blam::Map::Builder::System
         ~MapBuilderService() = default;
 
         // Fills the tag catalog from the loaded map and freezes it. Logs the result.
-        // note: Needs the map to be loaded first.
+        // note: Needs the map to be loaded first. Bitm and Rmsh stay empty: LoadTextureTags fills them.
         auto LoadForMap() -> void;
+
+        // Fills Bitm and Rmsh, which LoadForMap leaves empty. Only for the tools and the tests: the game never calls it.
+        // note: Call it after LoadForMap, with nothing reading the catalog. Pointers to tags of those two groups stop being valid.
+        auto LoadTextureTags() -> void;
 
         // Empties the tag catalog.
         auto Cleanup() -> void;
 
     private:
+        // Tags read of each group of a load, in the order of the catalog.
+        struct TagCounts : std::array<std::size_t, 21> {};
+
         Log& m_Log;
         TagCatalog& m_TagCatalog;
         FileStore& m_FileStore;
@@ -47,6 +54,7 @@ export namespace Blam::Map::Builder::System
         FileLocatorService& m_FileLocatorService;
         TagReferenceService& m_TagReferenceService;
 
-        auto LoadTags(std::ifstream& file, TagGroupService& reader) -> void;
+        // Reads the two groups of the textures, or every group but them, and freezes the catalog.
+        auto LoadTags(std::ifstream& file, TagGroupService& reader, bool textures) -> TagCounts;
     };
 }

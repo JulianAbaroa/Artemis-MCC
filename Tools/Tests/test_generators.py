@@ -108,7 +108,7 @@ def test_generate_tags_out_writes_the_bytes_of_the_repo(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     generated, repo = Files(tmp_path), Files(TAG_OUT)
     assert set(generated) == set(repo)
-    assert len(generated) == 130
+    assert len(generated) == 142
     for path, data in generated.items():
         assert data == repo[path], path
 

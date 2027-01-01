@@ -1,10 +1,12 @@
 module Blam.Map.Reader.System;
 import :Geometry.MeshDecoder;
 
+import Common.Math.Type;
 import Common.Math.System;
 
 namespace
 {
+    using Common::Math::Type::Vec2;
     using Common::Math::System::TransformPoint3x4;
 
     using Blam::Map::Tag::Type::Mode::Object::Mode_MeshesObject;
@@ -29,6 +31,8 @@ namespace
     using Blam::Map::Reader::Type::Constant::k_SkinnedVertexStride;
     using Blam::Map::Reader::Type::Constant::k_VertexNodesOffset;
     using Blam::Map::Reader::Type::Constant::k_VertexWeightsOffset;
+    using Blam::Map::Reader::Type::Constant::k_VertexTexcoordOffset;
+    using Blam::Map::Reader::Type::Constant::k_TexcoordScale;
 
     // Buffer types of an index buffer that holds strips.
     constexpr std::uint8_t k_StripType{ 5 };
@@ -253,7 +257,13 @@ namespace Blam::Map::Reader::System
         out.Vertices.reserve(vertices.Aux);
         for (std::uint32_t index{ 0 }; index < vertices.Aux; ++index)
         {
-            SkinnedVertex vertex{ .Position = this->ReadVertex(index, context) };
+            const std::uint8_t* const pointer{ context.Buffer + (static_cast<std::size_t>(index) * stride) };
+            std::array<std::uint16_t, 2> packed{};
+            std::memcpy(packed.data(), pointer + k_VertexTexcoordOffset, sizeof(packed));
+            const Vec2 texcoord{ static_cast<float>(packed[0]) * k_TexcoordScale, static_cast<float>(packed[1]) * k_TexcoordScale };
+            SkinnedVertex vertex{ .Position = this->ReadVertex(index, context),
+                .Texcoord = { bounds.TexcoordBoundsX.Min + (texcoord.X * (bounds.TexcoordBoundsX.Max - bounds.TexcoordBoundsX.Min)),
+                    bounds.TexcoordBoundsY.Min + (texcoord.Y * (bounds.TexcoordBoundsY.Max - bounds.TexcoordBoundsY.Min)) } };
             if (isRigid)
             {
                 vertex.Nodes[0] = static_cast<std::uint8_t>(mesh.RigidNodeIndex);
@@ -262,7 +272,6 @@ namespace Blam::Map::Reader::System
                 continue;
             }
 
-            const std::uint8_t* const pointer{ context.Buffer + (static_cast<std::size_t>(index) * stride) };
             float total{ 0.0f };
             for (std::size_t k{ 0 }; k < vertex.Nodes.size(); ++k)
             {
@@ -295,7 +304,9 @@ namespace Blam::Map::Reader::System
                 [&](std::uint64_t i) -> std::uint32_t { return this->ReadIndex(static_cast<std::uint32_t>(i), isWide, indexBuffer.data()); },
                 [&](std::uint32_t a, std::uint32_t b, std::uint32_t c) -> void
                 {
-                    if (a < vertices.Aux && b < vertices.Aux && c < vertices.Aux) out.Triangles.push_back({ a, b, c });
+                    if (a >= vertices.Aux || b >= vertices.Aux || c >= vertices.Aux) return;
+                    out.Triangles.push_back({ a, b, c });
+                    out.Materials.push_back(part.RenderMaterialIndex);
                 });
         }
         return out;

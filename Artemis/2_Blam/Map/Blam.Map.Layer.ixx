@@ -36,6 +36,7 @@ export namespace Blam::Map
         using GeometryResourcePageService = Blam::Map::Reader::System::GeometryResourcePageService;
         using GeometryLoaderService = Blam::Map::Reader::System::GeometryLoaderService;
         using GeometryCollisionService = Blam::Map::Reader::System::GeometryCollisionService;
+        using BitmapService = Blam::Map::Reader::System::BitmapService;
         using MapLoaderService = Blam::Map::Reader::System::MapLoaderService;
 
         using MapBuilderService = Blam::Map::Builder::System::MapBuilderService;
@@ -54,6 +55,7 @@ export namespace Blam::Map
             m_GeometryResourcePageService(log, m_FileStore, m_FileLocatorService, m_DataStreamService, m_FormulaService),
             m_GeometryLoaderService(log, m_TagCatalog, m_GeometryResourcePageService, m_GeometryInfoService, m_GeometryMeshDecoderService),
             m_GeometryCollisionService(log, m_TagCatalog, m_GeometryResourcePageService, m_GeometryInfoService, m_GeometryMeshDecoderService, m_FormulaService),
+            m_BitmapService(m_TagCatalog, m_GeometryResourcePageService),
             m_MapLoaderService(log, m_FileStore, m_TagIndexStore, m_StringIdStore, m_FileLocatorService, m_FileNamesService, m_HeaderService,
                 m_StringIdService, m_TagIndexService),
             m_MapBuilderService(log, m_TagCatalog, m_FileStore, m_TagIndexStore, m_FileLocatorService, m_TagReferenceService) {}
@@ -86,6 +88,7 @@ export namespace Blam::Map
         GeometryResourcePageService m_GeometryResourcePageService;
         GeometryLoaderService m_GeometryLoaderService;
         GeometryCollisionService m_GeometryCollisionService;
+        BitmapService m_BitmapService;
         MapLoaderService m_MapLoaderService;
         MapBuilderService m_MapBuilderService;
 

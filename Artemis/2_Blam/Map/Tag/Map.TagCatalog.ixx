@@ -10,6 +10,7 @@ export namespace Blam::Map::Tag::State
 	struct TagCatalog
 	{
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Bipd::Object::BipdObject> Bipd;
+		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Bitm::Object::BitmObject> Bitm;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Bloc::Object::BlocObject> Bloc;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Coll::Object::CollObject> Coll;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Ctrl::Object::CtrlObject> Ctrl;
@@ -22,6 +23,7 @@ export namespace Blam::Map::Tag::State
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Phmo::Object::PhmoObject> Phmo;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Play::Object::PlayObject> Play;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Proj::Object::ProjObject> Proj;
+		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Rmsh::Object::RmshObject> Rmsh;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Sbsp::Object::SbspObject> Sbsp;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Scen::Object::ScenObject> Scen;
 		Blam::Map::Reader::State::TagStore<Blam::Map::Tag::Type::Scnr::Object::ScnrObject> Scnr;
@@ -35,6 +37,7 @@ export namespace Blam::Map::Tag::State
 		auto ForEach(F&& f) -> void
 		{
 			f(Bipd);
+			f(Bitm);
 			f(Bloc);
 			f(Coll);
 			f(Ctrl);
@@ -47,6 +50,7 @@ export namespace Blam::Map::Tag::State
 			f(Phmo);
 			f(Play);
 			f(Proj);
+			f(Rmsh);
 			f(Sbsp);
 			f(Scen);
 			f(Scnr);

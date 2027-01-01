@@ -777,6 +777,12 @@
     <ClCompile Include="Blam\SbspCollisionTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>
+    <ClCompile Include="Blam\BitmapTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
+    <ClCompile Include="Blam\ForgeModelTests.cpp">
+      <Filter>Blam</Filter>
+    </ClCompile>
     <ClCompile Include="Blam\CollisionResultTests.cpp">
       <Filter>Blam</Filter>
     </ClCompile>

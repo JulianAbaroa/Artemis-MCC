@@ -1,6 +1,27 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Tag\Rmsh\Type">
+      <UniqueIdentifier>{619aaf48-5691-4544-b466-f5addd8dfaf9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tag\Rmsh\System">
+      <UniqueIdentifier>{5f5c637d-2b21-4a72-93b9-e03e8010c247}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tag\Rmsh">
+      <UniqueIdentifier>{9b0bc991-c3f0-4eb2-bf1b-5afde4630d8a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tag\Bitm\Type">
+      <UniqueIdentifier>{29077c54-0644-4c4b-a626-591b6f893703}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tag\Bitm\System">
+      <UniqueIdentifier>{20672b42-e804-4b5b-adf8-86993bf30e90}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tag\Bitm">
+      <UniqueIdentifier>{abbd2637-1e9f-49c8-b7d5-2d22c6805728}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Reader\System\Bitmap">
+      <UniqueIdentifier>{44c2b9f5-ffea-49a9-938c-596235efadf3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="$(ArtemisRoot)External">
       <UniqueIdentifier>{e5406148-00a6-5abf-8088-ebfc41f910d0}</UniqueIdentifier>
     </Filter>
@@ -282,6 +303,51 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Reader\System\Bitmap\BitmapService.cpp">
+      <Filter>Reader\System\Bitmap</Filter>
+    </ClCompile>
+    <ClCompile Include="Reader\System\Bitmap\BitmapService.ixx">
+      <Filter>Reader\System\Bitmap</Filter>
+    </ClCompile>
+    <ClCompile Include="Reader\Type\ReaderBitmap.ixx">
+      <Filter>Reader\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\Blam.Map.Tag.System.Bitm.ixx">
+      <Filter>Tag\Bitm</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\Blam.Map.Tag.Type.Bitm.ixx">
+      <Filter>Tag\Bitm</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\System\MapBitmDescriptor.ixx">
+      <Filter>Tag\Bitm\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\Type\MapBitmObject.ixx">
+      <Filter>Tag\Bitm\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\Type\MapBitmOffset.ixx">
+      <Filter>Tag\Bitm\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Bitm\Type\MapBitmStructure.ixx">
+      <Filter>Tag\Bitm\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\Blam.Map.Tag.System.Rmsh.ixx">
+      <Filter>Tag\Rmsh</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\Blam.Map.Tag.Type.Rmsh.ixx">
+      <Filter>Tag\Rmsh</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\System\MapRmshDescriptor.ixx">
+      <Filter>Tag\Rmsh\System</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshObject.ixx">
+      <Filter>Tag\Rmsh\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshOffset.ixx">
+      <Filter>Tag\Rmsh\Type</Filter>
+    </ClCompile>
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshStructure.ixx">
+      <Filter>Tag\Rmsh\Type</Filter>
+    </ClCompile>
     <ClCompile Include="$(ArtemisRoot)External\zlib\adler32.c">
       <Filter>$(ArtemisRoot)External\zlib</Filter>
     </ClCompile>

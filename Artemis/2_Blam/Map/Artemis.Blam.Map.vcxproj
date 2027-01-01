@@ -66,6 +66,8 @@
     <ClCompile Include="Reader\State\Tag\TagStore.ixx" />
     <ClCompile Include="Reader\State\TagIndex\TagIndexStore.cpp" />
     <ClCompile Include="Reader\State\TagIndex\TagIndexStore.ixx" />
+    <ClCompile Include="Reader\System\Bitmap\BitmapService.cpp" />
+    <ClCompile Include="Reader\System\Bitmap\BitmapService.ixx" />
     <ClCompile Include="Reader\System\DataStream\DataStreamService.cpp" />
     <ClCompile Include="Reader\System\DataStream\DataStreamService.ixx" />
     <ClCompile Include="Reader\System\FileLocator\FileLocatorService.cpp" />
@@ -98,6 +100,7 @@
     <ClCompile Include="Reader\System\TagReference\TagReferenceService.ixx" />
     <ClCompile Include="Reader\System\TagStructure\TagStructureService.cpp" />
     <ClCompile Include="Reader\System\TagStructure\TagStructureService.ixx" />
+    <ClCompile Include="Reader\Type\ReaderBitmap.ixx" />
     <ClCompile Include="Reader\Type\ReaderConstant.ixx" />
     <ClCompile Include="Reader\Type\ReaderGeometry.ixx" />
     <ClCompile Include="Reader\Type\ReaderInfo.ixx" />
@@ -110,6 +113,12 @@
     <ClCompile Include="Tag\Bipd\Type\MapBipdObject.ixx" />
     <ClCompile Include="Tag\Bipd\Type\MapBipdOffset.ixx" />
     <ClCompile Include="Tag\Bipd\Type\MapBipdStructure.ixx" />
+    <ClCompile Include="Tag\Bitm\Blam.Map.Tag.System.Bitm.ixx" />
+    <ClCompile Include="Tag\Bitm\Blam.Map.Tag.Type.Bitm.ixx" />
+    <ClCompile Include="Tag\Bitm\System\MapBitmDescriptor.ixx" />
+    <ClCompile Include="Tag\Bitm\Type\MapBitmObject.ixx" />
+    <ClCompile Include="Tag\Bitm\Type\MapBitmOffset.ixx" />
+    <ClCompile Include="Tag\Bitm\Type\MapBitmStructure.ixx" />
     <ClCompile Include="Tag\Bloc\Blam.Map.Tag.System.Bloc.ixx" />
     <ClCompile Include="Tag\Bloc\Blam.Map.Tag.Type.Bloc.ixx" />
     <ClCompile Include="Tag\Bloc\System\MapBlocDescriptor.ixx" />
@@ -186,6 +195,12 @@
     <ClCompile Include="Tag\Proj\Type\MapProjObject.ixx" />
     <ClCompile Include="Tag\Proj\Type\MapProjOffset.ixx" />
     <ClCompile Include="Tag\Proj\Type\MapProjStructure.ixx" />
+    <ClCompile Include="Tag\Rmsh\Blam.Map.Tag.System.Rmsh.ixx" />
+    <ClCompile Include="Tag\Rmsh\Blam.Map.Tag.Type.Rmsh.ixx" />
+    <ClCompile Include="Tag\Rmsh\System\MapRmshDescriptor.ixx" />
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshObject.ixx" />
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshOffset.ixx" />
+    <ClCompile Include="Tag\Rmsh\Type\MapRmshStructure.ixx" />
     <ClCompile Include="Tag\Sbsp\Blam.Map.Tag.System.Sbsp.ixx" />
     <ClCompile Include="Tag\Sbsp\Blam.Map.Tag.Type.Sbsp.ixx" />
     <ClCompile Include="Tag\Sbsp\System\MapSbspDescriptor.ixx" />

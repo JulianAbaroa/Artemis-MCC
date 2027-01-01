@@ -61,7 +61,7 @@ export namespace Blam::Map::Reader::System
             const char* tagName, const float* transformMatrix,
             std::vector<Triangle>& out) const -> std::uint32_t;
 
-        // Decodes one mesh of a render model, with the nodes that carry each vertex.
+        // Decodes one mesh of a render model, with the nodes that carry each vertex, its texcoord and the material of each triangle.
         // param entry: Tag resource that owns the buffers and their fixups.
         // return: The mesh, empty if it is not there or its buffers are not whole.
         auto ReadSkinnedMesh(const std::vector<std::uint8_t>& pageData, const Zone_TagResourcesObject& entry, const std::vector<BufferInfo>& vbInfo,

@@ -3,6 +3,7 @@
 export module Blam.Map.Tag.System;
 
 export import :Bipd;
+export import :Bitm;
 export import :Bloc;
 export import :Coll;
 export import :Ctrl;
@@ -15,6 +16,7 @@ export import :Mode;
 export import :Phmo;
 export import :Play;
 export import :Proj;
+export import :Rmsh;
 export import :Sbsp;
 export import :Scen;
 export import :Scnr;

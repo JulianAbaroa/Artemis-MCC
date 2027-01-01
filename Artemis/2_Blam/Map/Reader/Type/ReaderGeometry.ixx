@@ -59,18 +59,23 @@ export namespace Blam::Map::Reader::Type::Geometry
         std::uint32_t InvalidPlacements{};
     };
 
-    // One vertex of a render model at rest: its place in the axes of the model and the nodes that carry it, with weights that add up to 1.
+    // One vertex of a render model at rest: its place in the axes of the model, the nodes that carry it, with weights that add up to 1, and its place in the
+    // textures (v goes down, a texture repeats outside 0 to 1).
     struct SkinnedVertex
     {
         Common::Math::Type::Vec3 Position{};
         std::array<std::uint8_t, 4> Nodes{};
         std::array<float, 4> Weights{};
+        Common::Math::Type::Vec2 Texcoord{};
     };
 
     struct SkinnedMesh
     {
         std::vector<SkinnedVertex> Vertices{};
         std::vector<std::array<std::uint32_t, 3>> Triangles{};
+
+        // Entry of the materials of the model that each triangle uses. As many as Triangles.
+        std::vector<std::int16_t> Materials{};
     };
 
     // One mesh of a render model and what chooses it. The names are string ids.

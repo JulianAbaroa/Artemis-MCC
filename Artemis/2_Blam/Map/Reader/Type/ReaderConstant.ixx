@@ -27,6 +27,11 @@ export namespace Blam::Map::Reader::Type::Constant
     constexpr std::int32_t k_ZOffset{ 8 };
     constexpr std::uint16_t k_MeshFlagUnindexed{ (1u << 4) };
 
+    // Place of a vertex of a render model in the textures: two std::uint16_t, from 0 to 1 inside the texcoord bounds of the compression info.
+    // note: Measured with DISABLED_ModelTexcoord.Measure in the 26 blocks of Forge (STY1): the normal (+20) and the tangent (+28) also fill their range.
+    constexpr std::uint32_t k_VertexTexcoordOffset{ 16 };
+    constexpr float k_TexcoordScale{ 1.0f / 65535.0f };
+
     // The nodes of a vertex of a skinned mesh and their weights, a byte each (A25). A rigid mesh has a shorter vertex, without them.
     constexpr std::uint32_t k_SkinnedVertexStride{ 44 };
     constexpr std::uint32_t k_VertexNodesOffset{ 36 };

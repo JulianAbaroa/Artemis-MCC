@@ -12,3 +12,4 @@ export import :TagIndex;
 export import :TagReference;
 export import :TagStructure;
 export import :Geometry;
+export import :Bitmap;

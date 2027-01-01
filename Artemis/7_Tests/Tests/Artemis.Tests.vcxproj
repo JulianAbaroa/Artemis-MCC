@@ -261,6 +261,8 @@
     <ClCompile Include="..\..\8_Mod\Mod\Port\System\TickProducerAdapter.ixx" />
     <ClCompile Include="..\..\8_Mod\Mod\Port\System\TickProducerAdapter.cpp" />
     <ClCompile Include="Blam\SbspCollisionTests.cpp" />
+    <ClCompile Include="Blam\BitmapTests.cpp" />
+    <ClCompile Include="Blam\ForgeModelTests.cpp" />
     <ClCompile Include="Blam\CollisionResultTests.cpp" />
     <ClCompile Include="Blam\MapTests.cpp" />
     <ClCompile Include="Blam\StringIdTests.cpp" />

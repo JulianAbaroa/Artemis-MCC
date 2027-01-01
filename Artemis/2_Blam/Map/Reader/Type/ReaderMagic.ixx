@@ -14,6 +14,7 @@ export namespace Blam::Map::Reader::Type::Magic
     namespace Tag
     {
         constexpr std::uint32_t k_Bipd{ 0x62697064 };
+        constexpr std::uint32_t k_Bitm{ 0x6269746D };
         constexpr std::uint32_t k_Bloc{ 0x626C6F63 };
         constexpr std::uint32_t k_Coll{ 0x636F6C6C };
         constexpr std::uint32_t k_Ctrl{ 0x6374726C };
@@ -26,6 +27,7 @@ export namespace Blam::Map::Reader::Type::Magic
         constexpr std::uint32_t k_Phmo{ 0x70686D6F };
         constexpr std::uint32_t k_Play{ 0x706C6179 };
         constexpr std::uint32_t k_Proj{ 0x70726F6A };
+        constexpr std::uint32_t k_Rmsh{ 0x726D7368 };
         constexpr std::uint32_t k_Sbsp{ 0x73627370 };
         constexpr std::uint32_t k_Scen{ 0x7363656E };
         constexpr std::uint32_t k_Scnr{ 0x73636E72 };
