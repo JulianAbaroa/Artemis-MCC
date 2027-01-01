@@ -166,8 +166,9 @@ namespace
     }
 
     // Writes the textures of the shader of a material as JSON, and each image once as raw red, green, blue and alpha.
+    // param images: What was already read, without the pixels. Most blocks share their textures, and each one takes a page of the map.
     // note: The order of the textures is the one of the shader. Which of them carries the drawing is what the dump has to answer.
-    auto MaterialJson(const LoadedMap& loaded, const TagReference& method, const std::filesystem::path& folder, std::set<std::string>& written) -> std::string
+    auto MaterialJson(const LoadedMap& loaded, const TagReference& method, const std::filesystem::path& folder, std::map<std::string, BitmapImage>& images) -> std::string
     {
         const std::string shader{ loaded.NameOf(method) };
         const auto* const rmsh{ loaded.m_Map.m_TagCatalog.Rmsh.Get(shader) };
@@ -180,12 +181,18 @@ namespace
         {
             const std::string name{ loaded.NameOf(texture.BitmapReference) };
             const auto index{ static_cast<std::size_t>((std::max)(texture.BitmapIndex, std::int16_t{ 0 })) };
-            const BitmapImage image{ loaded.m_Map.m_BitmapService.ReadBitmap(name, index) };
             const std::string file{ std::format("{}.{}.rgba", FileNameOf(name), index) };
-            if (image.Error.empty() && written.insert(file).second)
+            const auto [entry, isNew]{ images.try_emplace(file) };
+            BitmapImage& image{ entry->second };
+            if (isNew)
             {
-                std::ofstream output{ folder / file, std::ios::binary | std::ios::trunc };
-                output.write(reinterpret_cast<const char*>(image.Pixels.data()), static_cast<std::streamsize>(image.Pixels.size()));
+                image = loaded.m_Map.m_BitmapService.ReadBitmap(name, index);
+                if (image.Error.empty())
+                {
+                    std::ofstream output{ folder / file, std::ios::binary | std::ios::trunc };
+                    output.write(reinterpret_cast<const char*>(image.Pixels.data()), static_cast<std::streamsize>(image.Pixels.size()));
+                }
+                image.Pixels = {};
             }
 
             // The constant with the scale and the offset of the texture, as the shader names it. Not checked yet.
@@ -336,6 +343,16 @@ TEST_F(ForgeModelTests, EveryTextureIsReadOrSaysWhyNot)
     EXPECT_GT(read, 0u);
 }
 
+// The smallest image the shaders of the game share: one pixel, grey, whose value is in its name. It goes the whole way (tag, page of the map, decoding).
+TEST_F(ForgeModelTests, AKnownImageHasItsColor)
+{
+    const BitmapImage image{ s_Loaded->m_Map.m_BitmapService.ReadBitmap("shaders\\default_bitmaps\\bitmaps\\gray_50_percent", 0) };
+    EXPECT_EQ(image.Error, "");
+    EXPECT_EQ(image.Width, 1);
+    EXPECT_EQ(image.Height, 1);
+    EXPECT_EQ(image.Pixels, (std::vector<std::uint8_t>{ 128, 128, 128, 255 }));
+}
+
 // Where the texcoord is inside a vertex. For each offset and way of storing it, the range of the two numbers over every vertex of the model: the right one goes
 // exactly from 0 to 1 in both, as the positions do. The normal and the tangent do it too, but they hardly change inside a triangle of a flat block, so their
 // three corners are one point: the texcoord is the one whose triangles are open. Writes build/sty1/texcoord.txt.
@@ -446,7 +463,7 @@ TEST(DISABLED_ForgeMinimal, Dump)
 
     const std::filesystem::path folder{ WorkFolder() / "dump" };
     std::filesystem::create_directories(folder);
-    std::set<std::string> written{};
+    std::map<std::string, BitmapImage> images{};
     std::size_t count{};
     for (const std::string& object : ExpandObjects(loaded, request.Objects))
     {
@@ -457,7 +474,7 @@ TEST(DISABLED_ForgeMinimal, Dump)
         if (mode == nullptr || meshes.empty()) continue;
 
         std::string materials{};
-        for (const auto& material : mode->Materials) materials += (materials.empty() ? "\n    " : ",\n    ") + MaterialJson(loaded, material.RenderMethod, folder, written);
+        for (const auto& material : mode->Materials) materials += (materials.empty() ? "\n    " : ",\n    ") + MaterialJson(loaded, material.RenderMethod, folder, images);
         std::string parts{};
         for (const ModelMesh& part : meshes) parts += (parts.empty() ? "\n    " : ",\n    ") + MeshJson(loaded, part);
 
