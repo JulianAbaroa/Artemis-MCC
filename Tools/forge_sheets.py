@@ -7,7 +7,7 @@ light, with its texture on and at a fixed scale. Reads the dump of the test DISA
     python Tools/forge_sheets.py DUMP OUT --only ff_plat_5x5_flat --texture 1   one object with the second texture of its shaders
     python Tools/forge_sheets.py DUMP OUT --list                                the textures of each material, without drawing
 
-Writes OUT/<object>.<side>.png, OUT/<object>.json with the sides as [origin, u, v, drawing] (the format of the catalog, in the axes of the object: x forward,
+Writes OUT/<object>.<side>.png, the same side with one flat color per material (<side>.parts.png, colors in parts.txt), OUT/<object>.json with the sides as [origin, u, v, drawing] (the format of the catalog, in the axes of the object: x forward,
 y left, z up, wu) and OUT/groups.txt, with the sides that share a drawing. Sheets come out of the textures of the game: they stay in build/.
 """
 import argparse, json, os, struct, sys, zlib
@@ -16,7 +16,7 @@ import numpy as np
 SCALE = 200                 # pixels per wu
 AXES = {"top": (0, 0, 1), "bottom": (0, 0, -1), "front": (1, 0, 0), "back": (-1, 0, 0), "left": (0, 1, 0), "right": (0, -1, 0)}
 AXIS_COSINE = 0.85          # a triangle within ~30 degrees of an axis belongs to the side of that axis
-MIN_AREA = 0.02             # wu2 that a slanted side needs to have a sheet of its own
+MIN_SHARE = 0.03            # part of the surface of the object that a slanted side needs to have a sheet of its own: a bevel is a relief, not a side
 MIN_FACING = 0.05           # cosine under which a triangle is seen edge-on and is not drawn
 SAME_DRAWING = 6.0          # mean difference of a channel, from 0 to 255, under which two sheets are the same drawing
 EMPTY = (255, 0, 255)       # nothing of the object there
@@ -69,7 +69,7 @@ def sides(normals, areas):
     while left.any():
         first = np.flatnonzero(left)[np.argmax(areas[left])]
         mine = left & (normals @ normals[first] > 0.985)
-        if areas[mine].sum() >= MIN_AREA:
+        if areas[mine].sum() >= MIN_SHARE * areas.sum():
             mean = (normals[mine] * areas[mine, None]).sum(axis=0)
             found[f"slant{len(found)}"] = mean / np.linalg.norm(mean)
         left &= ~mine
@@ -86,8 +86,13 @@ def sample(texture, coords):
     return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy
 
 
+def part_color(name):
+    """A color of its own for a material, the same in every object."""
+    return np.array([80 + byte % 176 for byte in zlib.crc32(name.encode()).to_bytes(4, "big")[:3]], np.uint8)
+
+
 def draw(mesh, normal, textures, scale=SCALE):
-    """One side seen straight on. return: the image and its [origin, u, v]."""
+    """One side seen straight on. return: the image, its [origin, u, v], and the material (-1 where there is none) and the height over the side of each pixel."""
     points, coords, materials, normals, _ = mesh
     right, down = basis(normal)
     seen = np.flatnonzero(normals @ normal > MIN_FACING)
@@ -96,6 +101,7 @@ def draw(mesh, normal, textures, scale=SCALE):
     low, high = flat.reshape(-1, 2).min(axis=0), flat.reshape(-1, 2).max(axis=0)
     width, height = np.maximum(np.rint((high - low) * scale).astype(int), 1)
     image, nearest = np.full((height, width, 3), EMPTY, float), np.full((height, width), -np.inf)
+    parts = np.full((height, width), -1)
     for k, triangle in enumerate(seen):
         a, b, c = (flat[k] - low) * scale
         area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -115,11 +121,12 @@ def draw(mesh, normal, textures, scale=SCALE):
         if not hit.any():
             continue
         window[hit] = place[hit]
+        parts[y0:y1, x0:x1][hit] = materials[triangle]
         texture = textures.get(int(materials[triangle]))
         image[y0:y1, x0:x1][hit] = MISSING if texture is None else sample(texture, weights[hit] @ coords[triangle])
     origin = low[0] * right + low[1] * down + points[seen].reshape(-1, 3).dot(normal).max() * np.asarray(normal)
     rect = [np.round(v, 4).tolist() for v in (origin, right * (high - low)[0], down * (high - low)[1])]
-    return np.clip(np.rint(image), 0, 255).astype(np.uint8), rect
+    return np.clip(np.rint(image), 0, 255).astype(np.uint8), rect, parts, nearest - depth.max()
 
 
 def load_textures(data, folder, slot, use_transform):
@@ -162,7 +169,7 @@ def main(arguments=None):
         print(f"no object in {args.dump}")
         return 1
     os.makedirs(args.out, exist_ok=True)
-    groups = []
+    groups, shaders = [], set()
     for name in names:
         with open(os.path.join(args.dump, name + ".json"), encoding="utf-8") as file:
             data = json.load(file)
@@ -179,8 +186,11 @@ def main(arguments=None):
         mesh = load_mesh(data)
         points, faces = mesh[0].reshape(-1, 3), []
         for side, normal in sides(mesh[3], mesh[4]).items():
-            image, rect = draw(mesh, normal, textures)
+            image, rect, parts, _ = draw(mesh, normal, textures)
             write_png(os.path.join(args.out, f"{name}.{side}.png"), image)
+            legend = [material["shader"] for material in data["materials"]]
+            shaders.update(legend)
+            write_png(os.path.join(args.out, f"{name}.{side}.parts.png"), np.array([*map(part_color, legend), EMPTY], np.uint8)[parts])
             for group in groups:
                 turn = same_drawing(group["image"], image)
                 if turn:
@@ -198,6 +208,8 @@ def main(arguments=None):
         with open(os.path.join(args.out, "groups.txt"), "w", encoding="utf-8", newline="\n") as file:
             for group in groups:
                 file.write(f"{group['name']} {group['image'].shape[1]}x{group['image'].shape[0]}: {', '.join(group['members']) or 'only here'}\n")
+        with open(os.path.join(args.out, "parts.txt"), "w", encoding="utf-8", newline="\n") as file:
+            file.writelines(f"#{bytes(part_color(s)).hex()} {s}\n" for s in sorted(shaders))
         print(f"{len(groups)} drawings to trace (groups.txt)")
     return 0
 

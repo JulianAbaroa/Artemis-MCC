@@ -52,7 +52,8 @@ def test_every_side_is_drawn_to_scale_and_not_mirrored(tmp_path):
     directions = forge_sheets.sides(mesh[3], mesh[4])
     assert set(directions) == set(forge_sheets.AXES)
     for normal in directions.values():
-        image, (origin, u, v) = forge_sheets.draw(mesh, normal, textures)
+        image, (origin, u, v), parts, height = forge_sheets.draw(mesh, normal, textures)
+        assert (parts == 0).all() and np.allclose(height, 0)
         assert image.shape[:2] == (round(np.linalg.norm(v) * 200), round(np.linalg.norm(u) * 200))
         assert tuple(image[10, 10]) == (255, 0, 0) and tuple(image[10, -11]) == (0, 255, 0) and tuple(image[-11, 10]) == (90, 90, 90)
         assert np.allclose(np.array(origin) + np.array(u) / 2 + np.array(v) / 2, np.array(normal) * HALF)
@@ -72,5 +73,5 @@ def test_a_texture_that_cannot_be_read_is_told_and_not_drawn(tmp_path, capsys):
     assert forge_sheets.main([str(tmp_path), str(tmp_path / "out")]) == 0
     assert "format 0x27 is not supported" in capsys.readouterr().out
     data = json.loads((tmp_path / "box.json").read_text())
-    image, _ = forge_sheets.draw(forge_sheets.load_mesh(data), np.array([0.0, 0.0, 1.0]), {})
+    image = forge_sheets.draw(forge_sheets.load_mesh(data), np.array([0.0, 0.0, 1.0]), {})[0]
     assert (image == forge_sheets.MISSING).all()
